@@ -1,0 +1,320 @@
+name: Deploy & Release
+
+# Unified Deployment & Release Workflow for GymEase
+# Manages both UAT and Production environments in a single workflow.
+# Does NOT duplicate logic across separate uat and production files.
+
+on:
+  push:
+    tags:
+      - 'v*' # Production: v2.1.8 | UAT / Pre-release: v2.1.8-uat.1, v2.1.8-beta.1, etc.
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Deployment Environment'
+        required: true
+        type: choice
+        options:
+          - uat
+          - production
+        default: 'uat'
+      create_release:
+        description: 'Publish as GitHub Release (if false, builds & uploads actions artifact only)'
+        type: boolean
+        default: true
+      draft:
+        description: 'Publish as Draft Release'
+        type: boolean
+        default: false
+      skip_tests:
+        description: 'Skip preflight gates (TypeScript & Lint checks)'
+        type: boolean
+        default: false
+
+# Prevent concurrent deployments to the same environment from racing and corrupting releases
+concurrency:
+  group: deploy-${{ github.workflow }}-${{ github.event.inputs.environment || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-uat') && !contains(github.ref, '-beta') && 'production' || 'uat') }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  resolve-env:
+    name: Resolve Target Environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      environment: ${{ steps.resolve.outputs.environment }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+      version: ${{ steps.resolve.outputs.version }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Resolve Environment & Metadata
+        id: resolve
+        run: |
+          set -euo pipefail
+          
+          # Read version from package.json
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          
+          # Determine environment
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ENV="${{ github.event.inputs.environment }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "$TAG" == *"-uat"* ]] || [[ "$TAG" == *"-beta"* ]] || [[ "$TAG" == *"-rc"* ]]; then
+              ENV="uat"
+            else
+              ENV="production"
+            fi
+          else
+            ENV="uat"
+          fi
+          
+          # Determine prerelease flag
+          if [ "$ENV" = "uat" ]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+          
+          # Determine release tag
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
+          else
+            if [ "$ENV" = "production" ]; then
+              RELEASE_TAG="v${PKG_VERSION}"
+            else
+              RELEASE_TAG="v${PKG_VERSION}-uat.${GITHUB_RUN_NUMBER}"
+            fi
+          fi
+          
+          echo "environment=$ENV" >> $GITHUB_OUTPUT
+          echo "is_prerelease=$IS_PRERELEASE" >> $GITHUB_OUTPUT
+          echo "version=$PKG_VERSION" >> $GITHUB_OUTPUT
+          echo "release_tag=$RELEASE_TAG" >> $GITHUB_OUTPUT
+          
+          echo "=== Deployment Parameters ==="
+          echo "Environment:   $ENV"
+          echo "Prerelease:    $IS_PRERELEASE"
+          echo "Version:       $PKG_VERSION"
+          echo "Release Tag:   $RELEASE_TAG"
+
+  preflight:
+    name: Preflight Quality Gates
+    needs: resolve-env
+    if: ${{ !inputs.skip_tests }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: TypeScript Check
+        run: |
+          echo "Running TypeScript verification..."
+          npx tsc --noEmit
+          echo "TypeScript check passed."
+
+      - name: Lint Check
+        run: |
+          echo "Running ESLint check..."
+          npm run lint
+          echo "Lint check passed."
+
+      - name: Next.js Production Build Test
+        env:
+          JWT_SECRET: dev-ci-secret-jwt-key
+          NEXT_PUBLIC_MESSAGE_BACKEND_URL: ${{ needs.resolve-env.outputs.environment == 'production' && 'https://gymease-backend.vercel.app' || 'https://gymease-backend-uat.vercel.app' }}
+        run: npm run build
+
+      - name: Standalone Output Verification
+        run: |
+          if [ ! -f ".next/standalone/server.js" ]; then
+            echo "::error::Missing .next/standalone/server.js"
+            exit 1
+          fi
+          if [ ! -d ".next/static" ]; then
+            echo "::error::Missing .next/static"
+            exit 1
+          fi
+          echo "Preflight bundle verification successful."
+
+  build-and-release:
+    name: Build & Package (${{ needs.resolve-env.outputs.environment }})
+    needs: [resolve-env, preflight]
+    if: always() && (needs.preflight.result == 'success' || needs.preflight.result == 'skipped')
+    runs-on: windows-2022
+    timeout-minutes: 35
+    environment: ${{ needs.resolve-env.outputs.environment }}
+    env:
+      GYP_MSVS_VERSION: 2022
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Release Secrets
+        shell: powershell
+        run: |
+          $missing = @()
+          if (-not "${{ secrets.GITHUB_TOKEN }}") {
+            $missing += "GITHUB_TOKEN"
+          }
+          if ($missing.Count -gt 0) {
+            Write-Error "::error::Missing required repository secret: $($missing -join ', ')"
+            exit 1
+          }
+          Write-Host "Secrets validation passed."
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clean Previous Builds
+        shell: powershell
+        run: |
+          if (Test-Path ".next") { Remove-Item -Recurse -Force ".next" }
+          if (Test-Path "dist")  { Remove-Item -Recurse -Force "dist" }
+          Write-Host "Cleaned build artifacts."
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Rebuild Native Dependencies (better-sqlite3)
+        run: npx electron-builder install-app-deps
+
+      - name: Native SQLite Addon Smoke Test
+        shell: powershell
+        run: |
+          node -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.exec('CREATE TABLE verify (id INT)'); console.log('better-sqlite3 addon loaded and verified'); db.close();"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "::error::Native better-sqlite3 module verification failed"
+            exit 1
+          }
+
+      - name: Build Next.js Static/Standalone Files
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET || 'gymease-production-jwt-key' }}
+          NEXT_PUBLIC_MESSAGE_BACKEND_URL: ${{ secrets.NEXT_PUBLIC_MESSAGE_BACKEND_URL || (needs.resolve-env.outputs.environment == 'production' && 'https://gymease-backend.vercel.app' || 'https://gymease-backend-uat.vercel.app') }}
+        run: npm run build
+
+      - name: Build Windows NSIS Installer
+        run: npx electron-builder --win --publish never
+
+      - name: Installer Integrity Smoke Test
+        id: smoke-test
+        shell: powershell
+        run: |
+          Write-Host "=========================================="
+          Write-Host "    INSTALLER INTEGRITY SMOKE TEST        "
+          Write-Host "=========================================="
+          
+          # 1. Verify installer executable exists
+          $installers = Get-ChildItem -Path "dist" -Filter "*.exe" -File
+          if (-not $installers -or $installers.Count -eq 0) {
+            Write-Error "::error::No .exe installer was generated in dist directory!"
+            exit 1
+          }
+          $installer = $installers[0]
+          Write-Host "Found Installer: $($installer.Name)"
+          
+          # 2. Check installer file size (> 30 MB threshold)
+          $sizeMB = [math]::Round($installer.Length / 1MB, 2)
+          Write-Host "Installer Size: $sizeMB MB"
+          if ($installer.Length -lt (30 * 1024 * 1024)) {
+            Write-Error "::error::Installer size ($sizeMB MB) is suspiciously small (< 30 MB). Build may be corrupt or missing assets!"
+            exit 1
+          }
+          
+          # 3. Verify latest.yml exists and contains valid metadata
+          if (-not (Test-Path "dist\latest.yml")) {
+            Write-Error "::error::dist\latest.yml was not generated!"
+            exit 1
+          }
+          $latestContent = Get-Content "dist\latest.yml" -Raw
+          if (-not ($latestContent -match "sha512:")) {
+            Write-Error "::error::dist\latest.yml is missing sha512 checksum!"
+            exit 1
+          }
+          Write-Host "dist\latest.yml verified."
+          
+          # 4. Generate SHA256 checksums
+          $sha256 = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash
+          Write-Host "SHA256 Checksum: $sha256"
+          
+          # Write checksum file
+          "$sha256  $($installer.Name)" | Out-File -FilePath "dist\checksums.txt" -Encoding ascii
+          
+          # Export to step outputs
+          "installer_name=$($installer.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "installer_size=$sizeMB MB" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha256=$sha256" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          
+          Write-Host "Installer smoke test passed successfully."
+
+      - name: Upload Installer as Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gymease-installer-${{ needs.resolve-env.outputs.environment }}-${{ needs.resolve-env.outputs.version }}
+          path: |
+            dist/*.exe
+            dist/latest.yml
+            dist/checksums.txt
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-env.outputs.release_tag }}
+          name: "Gym Ease ${{ needs.resolve-env.outputs.environment == 'production' && '' || '[UAT] ' }}v${{ needs.resolve-env.outputs.version }}"
+          prerelease: ${{ needs.resolve-env.outputs.is_prerelease == 'true' }}
+          draft: ${{ github.event.inputs.draft == true }}
+          files: |
+            dist/*.exe
+            dist/latest.yml
+            dist/checksums.txt
+            dist/*.blockmap
+          body: |
+            ## Gym Ease ${{ needs.resolve-env.outputs.environment == 'production' && 'Production' || 'UAT' }} Release v${{ needs.resolve-env.outputs.version }}
+            
+            - **Environment**: `${{ needs.resolve-env.outputs.environment }}`
+            - **Pre-release**: `${{ needs.resolve-env.outputs.is_prerelease }}`
+            - **Commit**: `${{ github.sha }}`
+            - **Installer**: `${{ steps.smoke-test.outputs.installer_name }}` (${{ steps.smoke-test.outputs.installer_size }})
+            - **SHA256 Checksum**:
+              ```
+              ${{ steps.smoke-test.outputs.sha256 }}
+              ```
+            
+            ---
+            ### 📦 Verification & Installation
+            1. Download `${{ steps.smoke-test.outputs.installer_name }}`.
+            2. Run the NSIS installer on Windows 10/11.
+            3. Verify the checksum matches above.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

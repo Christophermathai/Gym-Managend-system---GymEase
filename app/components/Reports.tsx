@@ -156,7 +156,7 @@ function printReport(result: ReportResult, columns: typeof COLUMNS[ReportType]) 
     </div>
     ${summaryHtml}
     ${tableHtml}
-    <script>window.onload = function() { window.print(); }<\/script>
+    <script>window.onload = function() { window.print(); }</script>
 </body>
 </html>`;
 

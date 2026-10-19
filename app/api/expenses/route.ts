@@ -17,6 +17,8 @@ export async function GET(request: NextRequest) {
 
     const db = await getDatabase();
 
+    const { searchParams } = new URL(request.url);
+    const category = searchParams.get('category');
     const limit = parseInt(searchParams.get('limit') || '100');
     const offset = parseInt(searchParams.get('offset') || '0');
 

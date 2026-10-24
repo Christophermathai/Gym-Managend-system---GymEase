@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import LottieLoader from './LottieLoader';
+import { LowBalanceModal } from './LowBalanceModal';
 
 declare global {
   interface Window {
@@ -56,6 +57,7 @@ export function GymSettings() {
   const [showPreview, setShowPreview] = useState(false);
   const [refreshingBalance, setRefreshingBalance] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [showRechargeModal, setShowRechargeModal] = useState(false);
   const [settings, setSettings] = useState<GymSettingsData>({
     gym_name: '',
     gym_email: '',
@@ -422,6 +424,18 @@ export function GymSettings() {
                     )}
                     <button
                       type="button"
+                      onClick={() => setShowRechargeModal(true)}
+                      disabled={!settings.api_key}
+                      className="px-3 py-1.5 bg-electric-500 text-white rounded text-xs font-bold uppercase tracking-widest hover:bg-electric-600 transition-colors disabled:opacity-40 flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,102,255,0.2)]"
+                      title={settings.api_key ? 'Top up credits' : 'Enter API key first'}
+                    >
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                      </svg>
+                      Top Up
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleRefreshBalance}
                       disabled={refreshingBalance || !settings.api_key}
                       className="px-3 py-1.5 bg-obsidian-700 border border-obsidian-600 text-industrial-300 rounded text-xs font-bold uppercase tracking-widest hover:border-green-500 hover:text-green-400 transition-colors disabled:opacity-40 flex items-center gap-1.5"
@@ -469,24 +483,29 @@ export function GymSettings() {
                 </div>
               </div>
 
-              {/* Textarea */}
+              {/* Template Editor */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-industrial-400 uppercase tracking-widest">Message Body</label>
+                <div className="flex justify-between items-center">
+                  <label className="block text-xs font-bold text-industrial-400 uppercase tracking-widest">Message Content</label>
+                  <span className="text-[10px] text-industrial-500 font-mono">
+                    {settings.whatsapp_message_template?.length || 0} characters
+                  </span>
+                </div>
                 <textarea
                   id="whatsapp-template-area"
                   name="whatsapp_message_template"
                   value={settings.whatsapp_message_template}
                   onChange={handleChange}
-                  rows={12}
-                  className="w-full bg-obsidian-800 border text-white border-obsidian-600 rounded p-3 text-sm focus:outline-none focus:border-green-500 transition-colors font-mono resize-y"
-                  placeholder="Enter your WhatsApp reminder message..."
+                  rows={10}
+                  className="w-full bg-obsidian-800 border text-white border-obsidian-600 rounded p-3 text-sm font-mono focus:outline-none focus:border-green-500 transition-colors"
+                  placeholder="Enter message template..."
                 />
-                <p className="text-[10px] text-industrial-500">Use *text* for bold in WhatsApp.</p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              {/* Preview Button */}
+              <div className="flex gap-3">
                 <button type="button" onClick={() => setShowPreview(p => !p)}
-                  className="px-4 py-2 bg-obsidian-700 border border-obsidian-600 text-industrial-300 rounded text-xs font-bold uppercase tracking-widest hover:border-green-500 hover:text-green-400 transition-colors">
+                  className="px-4 py-2 bg-obsidian-800 border border-obsidian-600 text-industrial-300 rounded text-xs font-bold uppercase tracking-widest hover:border-green-500 hover:text-green-400 transition-colors">
                   {showPreview ? 'Hide Preview' : 'Show Preview'}
                 </button>
                 <button type="button" onClick={() => setSettings(prev => ({ ...prev, whatsapp_message_template: DEFAULT_WHATSAPP_TEMPLATE }))}
@@ -514,6 +533,18 @@ export function GymSettings() {
           </div>
         </div>
       </form>
+
+      {showRechargeModal && settings.api_key && (
+        <LowBalanceModal
+          apiKey={settings.api_key}
+          initialCredits={settings.available_credits}
+          mode="topup"
+          onClose={() => setShowRechargeModal(false)}
+          onBalanceSynced={(newCredits) => {
+            setSettings(prev => ({ ...prev, available_credits: newCredits }));
+          }}
+        />
+      )}
     </motion.div>
   );
 }

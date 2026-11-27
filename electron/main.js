@@ -239,7 +239,7 @@ if (!gotTheLock) {
                     }))
                     .sort((a, b) => b.time - a.time); // newest first
 
-                const toDelete = allBackups.slice(5); // keep top 5, delete rest
+                const toDelete = files.slice(5); // keep top 5, delete rest
                 for (const file of toDelete) {
                     fs.unlinkSync(path.join(backupDir, file.name));
                     console.log('Deleted old backup:', file.name);

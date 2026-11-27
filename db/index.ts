@@ -1,28 +1,31 @@
 import path from 'path';
 import fs from 'fs';
 
-const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), 'gym_ease.db');
-
 let dbInstance: any | null = null;
 
+export function getDatabasePath(): string {
+  return process.env.DB_PATH || path.join(process.cwd(), 'gym_ease.db');
+}
+
 export async function initializeDatabase(): Promise<any> {
+  const dbPath = getDatabasePath();
   let BetterSqlite3;
   try {
     // Ensure database directory exists
-    const dbDir = path.dirname(DB_PATH);
+    const dbDir = path.dirname(dbPath);
     if (!fs.existsSync(dbDir)) {
       console.log('Creating database directory:', dbDir);
       fs.mkdirSync(dbDir, { recursive: true });
     }
 
-    console.log('Initializing Database at:', DB_PATH);
+    console.log('Initializing Database at:', dbPath);
     BetterSqlite3 = require('better-sqlite3');
   } catch (e: any) {
     console.error('FAILED TO INITIALIZE DATABASE:', e?.message);
     throw new Error('Database initialization failed: ' + e?.message);
   }
 
-  const db = new BetterSqlite3(DB_PATH);
+  const db = new BetterSqlite3(dbPath);
 
   // Enable foreign keys
   db.pragma('foreign_keys = ON');
@@ -490,6 +493,18 @@ export async function getDatabase(): Promise<any> {
     dbInstance = await initializeDatabase();
   }
   return dbInstance;
+}
+
+export function closeDatabase(): void {
+  if (dbInstance) {
+    try {
+      dbInstance.close();
+    } catch (error) {
+      console.error('Error closing database:', error);
+    } finally {
+      dbInstance = null;
+    }
+  }
 }
 
 export function runAsync(db: any, sql: string, params: any[] = []): Promise<{ lastID?: number; changes?: number }> {

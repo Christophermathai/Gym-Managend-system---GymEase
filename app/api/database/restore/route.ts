@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUserId } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
     try {
-        const userId = getAuthUserId(request);
-        if (!userId) {
+        const auth = await getAuthContext(request);
+        if (!auth) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        if (auth.role !== 'owner') {
+            return NextResponse.json({ error: 'Only owners can view database backups' }, { status: 403 });
         }
 
         // Dynamic imports to avoid build-time execution
@@ -42,9 +45,13 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
     try {
-        const userId = getAuthUserId(request);
-        if (!userId) {
+        const auth = await getAuthContext(request);
+        if (!auth) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (auth.role !== 'owner') {
+            return NextResponse.json({ error: 'Only owners can restore database' }, { status: 403 });
         }
 
         const { filename } = await request.json();
@@ -53,18 +60,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Backup filename required' }, { status: 400 });
         }
 
-        // Verify user role is owner
-        const { getDatabase, getAsync } = await import('@/db');
-        const db = await getDatabase();
-        const user = await getAsync(
-            db,
-            'SELECT up.role FROM user_profiles up WHERE up.user_id = ?',
-            [userId]
-        );
-
-        if (!user || user.role !== 'owner') {
-            return NextResponse.json({ error: 'Only owners can restore database' }, { status: 403 });
-        }
+        const { closeDatabase, getDatabasePath } = await import('@/db');
 
         const fs = await import('fs');
         const path = await import('path');
@@ -82,14 +78,11 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Backup file not found' }, { status: 404 });
         }
 
-        // Get current database path from environment
-        const currentDbPath = process.env.DB_PATH;
-        if (!currentDbPath) {
-            return NextResponse.json({ error: 'Database path not configured' }, { status: 500 });
-        }
+        // Get current database path consistently with db/index.ts
+        const currentDbPath = getDatabasePath();
 
-        // Close current database connection
-        db.close();
+        // Close and reset the singleton database connection before replacing the file
+        closeDatabase();
 
         // Create a backup of current database before restoring
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -100,6 +93,14 @@ export async function POST(request: NextRequest) {
 
         if (fs.existsSync(currentDbPath)) {
             fs.copyFileSync(currentDbPath, preRestoreBackup);
+        }
+
+        // Clean up any stale SQLite WAL/SHM sidecar files before replacing the main DB file
+        for (const suffix of ['-wal', '-shm']) {
+            const sidecarPath = `${currentDbPath}${suffix}`;
+            if (fs.existsSync(sidecarPath)) {
+                fs.unlinkSync(sidecarPath);
+            }
         }
 
         // Restore the backup

@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
         db.prepare(`
           INSERT INTO members (id, member_id, name, email, phone, gender, blood_group, admission_date, is_active, created_by, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        `).run(memberDocId, memberId, name, email || null, phone, gender || null, finalBloodGroup || null, finalAdmissionDate, 1, userId);
+        `).run(memberDocId, memberId, name, email || null, normalizedPhone, gender || null, finalBloodGroup || null, finalAdmissionDate, 1, userId);
 
         if (feePlan) {
           const subscriptionEndDate = new Date(finalAdmissionDate);

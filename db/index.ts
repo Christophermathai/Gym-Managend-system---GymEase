@@ -122,6 +122,7 @@ function createTables(db: any) {
       is_active BOOLEAN DEFAULT TRUE,
       created_by TEXT NOT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
     )
   `);
@@ -181,6 +182,7 @@ function createTables(db: any) {
       notes TEXT,
       recorded_by TEXT NOT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE RESTRICT
     )
   `);
@@ -235,6 +237,7 @@ function createTables(db: any) {
       assigned_to TEXT NOT NULL,
       created_by TEXT NOT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (preferred_plan_id) REFERENCES fee_plans(id) ON DELETE SET NULL,
       FOREIGN KEY (converted_to_member_id) REFERENCES members(id) ON DELETE SET NULL,
       FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE RESTRICT,
@@ -442,6 +445,7 @@ function createTables(db: any) {
           notes TEXT,
           recorded_by TEXT NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE RESTRICT
         );
         INSERT INTO expenses_v4 (id, category, description, amount, expense_date, payment_mode, receipt_number, notes, recorded_by, created_at)
@@ -465,6 +469,20 @@ function createTables(db: any) {
     db.exec("ALTER TABLE payments ADD COLUMN is_active BOOLEAN DEFAULT TRUE");
     console.log('Added is_active to payments');
   } catch (_) { /* column already exists */ }
+
+  // Migration: Ensure updated_at column exists on members, expenses, and leads
+  for (const table of ['members', 'expenses', 'leads']) {
+    try {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (!cols.some(col => col.name === 'updated_at')) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN updated_at DATETIME`);
+        db.exec(`UPDATE ${table} SET updated_at = created_at WHERE updated_at IS NULL`);
+        console.log(`Migration: updated_at column added to ${table}`);
+      }
+    } catch (error) {
+      console.error(`Migration error (${table}.updated_at):`, error);
+    }
+  }
 }
 
 export async function getDatabase(): Promise<any> {

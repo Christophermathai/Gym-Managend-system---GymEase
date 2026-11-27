@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, runAsync, getAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthUserId, getUserRole } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const userRole = await getUserRole(userId);
-    if (!userRole || !['owner', 'trainer'].includes(userRole)) {
+    if (!auth.role || !['owner', 'trainer'].includes(auth.role)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
@@ -45,15 +44,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function PATCH(request: NextRequest) {
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const { id: routeId } = await params;
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId } = auth;
 
     const body = await request.json();
-    const { memberId, ...updateData } = body;
+    const { memberId: bodyMemberId, ...updateData } = body;
+    const memberId = bodyMemberId || routeId;
 
     if (!memberId) {
       return NextResponse.json({ error: 'memberId required' }, { status: 400 });
@@ -67,30 +69,32 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
 
+    const normalizedPhone = typeof updateData.phone === 'string' ? updateData.phone.trim() : undefined;
+
     // Check if phone number already exists (if changing)
-    if (updateData.phone && updateData.phone !== member.phone) {
-      const existing = await getAsync(db, 'SELECT id FROM members WHERE phone = ? AND id != ?', [updateData.phone, memberId]);
+    if (normalizedPhone && normalizedPhone !== member.phone) {
+      const existing = await getAsync(db, 'SELECT id FROM members WHERE phone = ? AND id != ?', [normalizedPhone, memberId]);
       if (existing) {
         return NextResponse.json({ error: 'Phone number already exists' }, { status: 400 });
       }
     }
 
-    // Update only provided fields (updated_at stored as timestamp integer for consistency)
-    const updateFields: any = { updated_at: Date.now() };
+    // Update only provided fields (updated_at uses CURRENT_TIMESTAMP for schema consistency)
+    const updateFields: Record<string, any> = {};
     if (updateData.name) updateFields.name = updateData.name;
-    if (updateData.phone) updateFields.phone = updateData.phone;
+    if (normalizedPhone) updateFields.phone = normalizedPhone;
     if (updateData.email !== undefined) updateFields.email = updateData.email;
     if (updateData.gender !== undefined) updateFields.gender = updateData.gender;
     if (updateData.bloodGroup !== undefined) updateFields.blood_group = updateData.bloodGroup;
     if (updateData.isActive !== undefined) updateFields.is_active = updateData.isActive ? 1 : 0;
 
-    let updateQuery = 'UPDATE members SET ';
     const updateParams: any[] = [];
     const setClauses = Object.keys(updateFields).map(key => {
       updateParams.push(updateFields[key]);
       return `${key} = ?`;
     });
-    updateQuery += setClauses.join(', ') + ' WHERE id = ?';
+    setClauses.push('updated_at = CURRENT_TIMESTAMP');
+    const updateQuery = `UPDATE members SET ${setClauses.join(', ')} WHERE id = ?`;
     updateParams.push(memberId);
 
     await runAsync(db, updateQuery, updateParams);
@@ -113,13 +117,13 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId, role } = auth;
 
-    const userRole = await getUserRole(userId);
-    if (!userRole || userRole !== 'owner') {
+    if (!role || role !== 'owner') {
       return NextResponse.json({ error: 'Only owners can delete members' }, { status: 403 });
     }
 

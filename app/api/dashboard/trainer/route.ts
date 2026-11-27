@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, allAsync, getAsync } from '@/db';
-import { getAuthUserId, getUserRole } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId, role: userRole } = auth;
 
-    const userRole = await getUserRole(userId);
     if (userRole !== 'trainer') {
       return NextResponse.json({ error: 'Access denied: Trainer role required' }, { status: 403 });
     }

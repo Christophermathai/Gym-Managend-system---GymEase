@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, runAsync, allAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthUserId, getUserRole } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const userRole = await getUserRole(userId);
-    if (!userRole || !['owner', 'trainer'].includes(userRole)) {
+    if (!auth.role || !['owner', 'trainer'].includes(auth.role)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
@@ -44,12 +43,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId, role: userRole } = auth;
 
-    const userRole = await getUserRole(userId);
     if (userRole !== 'owner') {
       return NextResponse.json({ error: 'Access denied: Owner role required' }, { status: 403 });
     }

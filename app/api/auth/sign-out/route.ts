@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, runAsync } from '@/db';
+import { extractToken } from '@/app/lib/auth';
 
 export async function POST(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
-    let token = null;
+    let token = extractToken(authHeader);
 
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.split(' ')[1];
-    }
     if (!token) {
       token = request.cookies.get('token')?.value || null;
     }

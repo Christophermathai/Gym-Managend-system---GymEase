@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, runAsync, allAsync, getAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthUserId } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -42,10 +42,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId } = auth;
 
     const body = await request.json();
     const {

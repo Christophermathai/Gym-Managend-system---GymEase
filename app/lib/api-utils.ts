@@ -22,19 +22,34 @@ export async function getAuthContext(request: NextRequest): Promise<{ userId: st
     if (!decoded) return null;
 
     const db = await getDatabase();
-    const isInvalidated = await getAsync(db, 'SELECT token FROM invalidated_tokens WHERE token = ?', [token]);
-    if (isInvalidated) {
+    const authRow = await getAsync(
+        db,
+        `SELECT
+            (SELECT 1 FROM invalidated_tokens WHERE token = ?) AS is_invalidated,
+            up.role AS db_role,
+            up.is_active AS is_active
+         FROM users u
+         LEFT JOIN user_profiles up ON up.user_id = u.id
+         WHERE u.id = ?`,
+        [token, decoded.userId]
+    );
+
+    if (!authRow) {
+        console.warn('Attempted to use token for non-existent user:', decoded.userId);
+        return null;
+    }
+
+    if (authRow.is_invalidated) {
         console.warn('Attempted to use an invalidated token.');
         return null;
     }
 
-    let role = decoded.role;
-    if (!role) {
-        // Fallback for old tokens
-        role = await getUserRole(decoded.userId) || 'trainer';
+    if (authRow.is_active === 0) {
+        console.warn('Attempted to use token for inactive user:', decoded.userId);
+        return null;
     }
 
-    console.log(`getAuthContext: Decoded user ${decoded.userId}, role: ${role}`);
+    const role = authRow.db_role || decoded.role || 'trainer';
     return { userId: decoded.userId, role };
 }
 

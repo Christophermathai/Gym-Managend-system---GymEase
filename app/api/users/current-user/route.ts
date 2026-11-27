@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, getAsync, runAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthUserId } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
+import { createToken } from '@/app/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId } = auth;
 
     const db = await getDatabase();
 
@@ -37,10 +39,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId } = auth;
 
     const { name, role, phone } = await request.json();
 
@@ -65,6 +68,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Profile already exists' }, { status: 400 });
     }
 
+    const user = await getAsync(db, 'SELECT email FROM users WHERE id = ?', [userId]);
+
     const profileId = generateId('profile_');
     await runAsync(
       db,
@@ -81,13 +86,26 @@ export async function POST(request: NextRequest) {
       [generateId('log_'), userId, 'CREATE_USER_PROFILE', 'userProfile', profileId, `Created profile for ${name}`, Date.now()]
     );
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       id: profileId,
       userId,
       name,
       role,
       phone,
     }, { status: 201 });
+
+    // Refresh HttpOnly JWT cookie so token role matches the newly created profile
+    if (user?.email) {
+      const refreshedToken = createToken(userId, user.email, role);
+      response.cookies.set('token', refreshedToken, {
+        httpOnly: true,
+        secure: false, // Must be false for local HTTP (Electron 127.0.0.1)
+        sameSite: 'strict',
+        maxAge: 7 * 24 * 60 * 60,
+      });
+    }
+
+    return response;
   } catch (error) {
     console.error('Error creating profile:', error);
     return NextResponse.json({ error: 'Failed to create profile' }, { status: 500 });

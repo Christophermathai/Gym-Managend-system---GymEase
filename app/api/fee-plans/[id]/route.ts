@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, runAsync, getAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthUserId, getUserRole } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function PUT(
   request: NextRequest,
@@ -9,12 +9,12 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId, role: userRole } = auth;
 
-    const userRole = await getUserRole(userId);
     if (userRole !== 'owner') {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
@@ -80,12 +80,12 @@ export async function DELETE(
 ) {
   const { id } = await params;
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const { userId, role: userRole } = auth;
 
-    const userRole = await getUserRole(userId);
     if (userRole !== 'owner') {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }

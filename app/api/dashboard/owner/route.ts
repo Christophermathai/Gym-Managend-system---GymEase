@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, allAsync } from '@/db';
-import { getAuthUserId, getUserRole } from '@/app/lib/api-utils';
+import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = getAuthUserId(request);
-    if (!userId) {
+    const auth = await getAuthContext(request);
+    if (!auth) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const userRole = await getUserRole(userId);
-    if (userRole !== 'owner') {
+    if (auth.role !== 'owner') {
       return NextResponse.json({ error: 'Access denied: Owner role required' }, { status: 403 });
     }
 
@@ -105,8 +104,7 @@ export async function GET(request: NextRequest) {
       ['completed']
     );
 
-    // Expiring members (in next 30 days) to make it more populated
-    const thirtyDaysFromNow = now + (7 * 24 * 60 * 60 * 1000);
+    // Expiring members (in next 7 days)
     const expiringMembers = await allAsync(
       db,
       `SELECT m.*, s.end_date
@@ -115,7 +113,7 @@ export async function GET(request: NextRequest) {
        WHERE s.end_date >= ? AND s.end_date <= ? AND s.status = ? AND m.is_active = ?
        ORDER BY s.end_date ASC
        LIMIT 10`,
-      [now, thirtyDaysFromNow, 'active', 1]
+      [now, sevenDaysFromNow, 'active', 1]
     );
 
     // Partial members (members with an outstanding partial balance)

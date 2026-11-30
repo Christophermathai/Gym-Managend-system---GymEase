@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, allAsync, getAsync, batchAsync, type BatchStatement } from '@/db';
-import { generateId } from '@/app/lib/utils';
+import { generateId, parseDateToTimestamp } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 import { hashPassword } from '@/app/lib/auth';
 
@@ -49,11 +49,22 @@ export async function POST(request: NextRequest) {
       notes,
     } = body;
 
-    const finalJoiningDate = joiningDate || joining_date;
+    const joiningDateMs = parseDateToTimestamp(joiningDate ?? joining_date);
+    const salaryNum = Number(salary);
 
-    if (!name || !role || !phone || !salary || !finalJoiningDate) {
+    if (
+      !name?.toString().trim() ||
+      !role ||
+      !phone?.toString().trim() ||
+      salary === undefined ||
+      salary === null ||
+      salary === '' ||
+      Number.isNaN(salaryNum) ||
+      salaryNum < 0 ||
+      joiningDateMs === null
+    ) {
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: 'Missing or invalid required fields' },
         { status: 400 }
       );
     }
@@ -98,7 +109,7 @@ export async function POST(request: NextRequest) {
       {
         sql: `INSERT INTO staff (id, name, role, email, phone, salary, joining_date, is_active, notes, created_by, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-        params: [staffId, name, role, email || null, phone, salary, finalJoiningDate, 1, notes || null, userId],
+        params: [staffId, name, role, email || null, phone, salaryNum, joiningDateMs, 1, notes || null, userId],
       },
       {
         sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)

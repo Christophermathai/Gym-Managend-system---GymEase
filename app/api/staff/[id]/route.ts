@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, getAsync, batchAsync, type BatchStatement } from '@/db';
-import { generateId } from '@/app/lib/utils';
+import { generateId, parseDateToTimestamp } from '@/app/lib/utils';
 import { getAuthContext, invalidateAuthCacheForUser } from '@/app/lib/api-utils';
 
 export async function PUT(
@@ -20,7 +20,25 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const { name, role, salary, email, phone, joiningDate, notes, isActive } = body;
+    const { name, role, salary, email, phone, joiningDate, joining_date, notes, isActive } = body;
+
+    const rawJoiningDate = joiningDate ?? joining_date;
+    let joiningDateMs: number | null = null;
+    if (rawJoiningDate !== undefined && rawJoiningDate !== null && rawJoiningDate !== '') {
+      joiningDateMs = parseDateToTimestamp(rawJoiningDate);
+      if (joiningDateMs === null) {
+        return NextResponse.json({ error: 'Invalid joining date' }, { status: 400 });
+      }
+    }
+
+    let salaryValue: number | null = null;
+    if (salary !== undefined && salary !== null && salary !== '') {
+      const parsedSalary = Number(salary);
+      if (Number.isNaN(parsedSalary) || parsedSalary < 0) {
+        return NextResponse.json({ error: 'Invalid salary' }, { status: 400 });
+      }
+      salaryValue = parsedSalary;
+    }
 
     const db = await getDatabase();
     const staff = await getAsync(db, 'SELECT * FROM staff WHERE id = ?', [id]);
@@ -86,7 +104,7 @@ export async function PUT(
       {
         sql: updateQuery,
         params: [
-          name, role, email, phone, salary, joiningDate,
+          name, role, email, phone, salaryValue, joiningDateMs,
           isActive !== undefined ? (isActive ? 1 : 0) : null, notes, id
         ],
       },

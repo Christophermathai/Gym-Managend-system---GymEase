@@ -16,9 +16,20 @@ interface Staff {
   email?: string;
   phone: string;
   salary: number;
-  joining_date: string;
+  joining_date: string | number;
   is_active: boolean;
   password?: string; // Only used when creating trainer accounts
+}
+
+function formatDateForInput(value?: string | number): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return value.trim();
+  }
+  const numeric = typeof value === 'number' ? value : Number(value);
+  const date = Number.isFinite(numeric) ? new Date(numeric) : new Date(String(value));
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().split('T')[0];
 }
 
 export function StaffManagement() {
@@ -132,10 +143,15 @@ export function StaffManagement() {
       const url = editingId ? `/api/staff/${editingId}` : '/api/staff';
       const method = editingId ? 'PUT' : 'POST';
 
+      const joiningTimestamp =
+        typeof formData.joining_date === 'number'
+          ? formData.joining_date
+          : Date.parse(String(formData.joining_date));
+
       const payload = {
         ...formData,
         isActive: formData.is_active,
-        joiningDate: formData.joining_date
+        joiningDate: Number.isNaN(joiningTimestamp) ? formData.joining_date : joiningTimestamp,
       };
 
       const response = await fetch(url, {
@@ -154,7 +170,8 @@ export function StaffManagement() {
         setEditingId(null);
         fetchStaff();
       } else {
-        toast.error(`Failed to ${editingId ? 'update' : 'add'} staff`);
+        const errData = await response.json().catch(() => ({}));
+        toast.error(errData.error || `Failed to ${editingId ? 'update' : 'add'} staff`);
       }
     } catch (error) {
       toast.error(`Error ${editingId ? 'updating' : 'adding'} staff`);
@@ -208,7 +225,7 @@ export function StaffManagement() {
         <h2 className="text-xl sm:text-2xl font-bold text-industrial-50 font-sans tracking-tight">Staff</h2>
         <button
           onClick={() => {
-            setFormData({});
+            setFormData({ joining_date: formatDateForInput(Date.now()) });
             setEditingId(null);
             setShowAddModal(true);
           }}
@@ -260,7 +277,7 @@ export function StaffManagement() {
                 )}
                 <button
                   onClick={() => {
-                    setFormData(s);
+                    setFormData({ ...s, joining_date: formatDateForInput(s.joining_date) });
                     setEditingId(s.id);
                     setShowAddModal(true);
                   }}
@@ -331,7 +348,7 @@ export function StaffManagement() {
                       )}
                       <button
                         onClick={() => {
-                          setFormData(s);
+                          setFormData({ ...s, joining_date: formatDateForInput(s.joining_date) });
                           setEditingId(s.id);
                           setShowAddModal(true);
                         }}

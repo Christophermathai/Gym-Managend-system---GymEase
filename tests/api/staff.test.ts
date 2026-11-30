@@ -142,5 +142,46 @@ describe('API staff & staff/[id]/reset-password routes', () => {
     expect(revokeRes.status).toBe(200);
     expect(await getAsync(env.db, 'SELECT id FROM users WHERE email = ?', ['priya@gym.test'])).toBeUndefined();
     expect(await getAsync(env.db, 'SELECT is_active FROM staff WHERE id = ?', [staff2Id])).toEqual({ is_active: 0 });
+
+    // ISO date string joiningDate & salary = 0 accepted and coerced to numeric epoch ms (Postgres BIGINT compatible)
+    const createIso = await staffPOST(
+      makeNextRequest('/api/staff', {
+        method: 'POST',
+        token: seeded.ownerToken,
+        body: {
+          name: 'Intern Ravi',
+          role: 'receptionist',
+          phone: '9111222339',
+          salary: 0,
+          joiningDate: '2026-11-01',
+        },
+      })
+    );
+    expect(createIso.status).toBe(201);
+    const { id: isoStaffId } = await createIso.json();
+    const insertedRow = await getAsync<{ salary: number; joining_date: number }>(
+      env.db,
+      'SELECT salary, joining_date FROM staff WHERE id = ?',
+      [isoStaffId]
+    );
+    expect(insertedRow?.salary).toBe(0);
+    expect(typeof insertedRow?.joining_date).toBe('number');
+    expect(insertedRow?.joining_date).toBe(Date.parse('2026-11-01'));
+
+    const updateIso = await staffPUT(
+      makeNextRequest(`/api/staff/${isoStaffId}`, {
+        method: 'PUT',
+        token: seeded.ownerToken,
+        body: { joiningDate: '2026-12-01' },
+      }),
+      { params: Promise.resolve({ id: isoStaffId }) }
+    );
+    expect(updateIso.status).toBe(200);
+    const updatedRow = await getAsync<{ joining_date: number }>(
+      env.db,
+      'SELECT joining_date FROM staff WHERE id = ?',
+      [isoStaffId]
+    );
+    expect(updatedRow?.joining_date).toBe(Date.parse('2026-12-01'));
   });
 });

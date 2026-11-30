@@ -198,9 +198,34 @@ if (!gotTheLock) {
 
     const userDataPath = app.getPath('userData');
     const dbPath = path.join(userDataPath, 'gym_ease.db');
+    const dbConfigPath = path.join(userDataPath, 'db-config.json');
 
     // ✅ Root of the Next.js project (one level up from electron/ folder)
     const projectRoot = path.join(__dirname, '..');
+
+    function readSavedDatabaseProvider() {
+        try {
+            if (fs.existsSync(dbConfigPath)) {
+                const parsed = JSON.parse(fs.readFileSync(dbConfigPath, 'utf8'));
+                if (parsed && (parsed.provider === 'sqlite' || parsed.provider === 'neon')) {
+                    return parsed.provider;
+                }
+            }
+        } catch (err) {
+            console.error('Failed to read db-config.json:', err.message);
+        }
+
+        // Legacy Electron upgrade fallback: non-empty gym_ease.db defaults to sqlite
+        try {
+            if (fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0) {
+                return 'sqlite';
+            }
+        } catch {
+            // ignore
+        }
+
+        return null;
+    }
 
     function ensureDatabase() {
         if (!fs.existsSync(dbPath)) {
@@ -213,6 +238,7 @@ if (!gotTheLock) {
 
     function backupDatabase() {
         try {
+            if (readSavedDatabaseProvider() !== 'sqlite') return;
             if (!fs.existsSync(dbPath)) return;
 
             const documentsPath = app.getPath('documents');
@@ -337,6 +363,8 @@ if (!gotTheLock) {
 
                     const env = {
                         ...process.env,
+                        GYMEASE_RUNTIME: 'electron',
+                        GYMEASE_CONFIG_DIR: userDataPath,
                         DB_PATH: dbPath,
                         PORT: port,
                         HOSTNAME: '127.0.0.1',
@@ -453,9 +481,25 @@ if (!gotTheLock) {
         }, 500);
     }
 
+    ipcMain.on('database-mode-changed', (_event, provider) => {
+        console.log('[DB Mode] Switched to:', provider);
+        if (provider === 'sqlite') {
+            ensureDatabase();
+            if (!backupInterval) {
+                startAutoBackup();
+            }
+        } else {
+            stopAutoBackup();
+        }
+    });
+
     app.whenReady().then(async () => {
-        ensureDatabase();
-        startAutoBackup();
+        if (readSavedDatabaseProvider() === 'sqlite') {
+            ensureDatabase();
+            startAutoBackup();
+        } else {
+            console.log('Skipping local SQLite auto-backup (provider:', readSavedDatabaseProvider() || 'unconfigured', ')');
+        }
 
         // Check for updates on startup if packaged
         if (app.isPackaged) {

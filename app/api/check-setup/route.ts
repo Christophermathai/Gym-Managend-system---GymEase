@@ -1,18 +1,106 @@
 import { NextResponse } from 'next/server';
-import { getDatabase } from '@/db';
+import { getDatabase, getAsync, DatabaseNotConfiguredError } from '@/db';
+import { loadDatabaseConfig } from '@/db/config';
+import { classifyNeonError } from '@/db/connectionString';
+import { ensureNeonSchema } from '@/db/drivers/neon';
 
 export async function GET() {
+    let config;
+    try {
+        config = await loadDatabaseConfig();
+    } catch (error) {
+        console.error('Error loading database configuration:', error);
+        return NextResponse.json(
+            {
+                runtime: 'web',
+                needsDatabaseSetup: true,
+                isConfigured: false,
+                isLockedByEnv: false,
+                provider: null,
+                needsSetup: false,
+                configError: 'Failed to load database configuration. Please re-enter your connection settings.',
+            },
+            { status: 200 }
+        );
+    }
+
+    if (!config.isConfigured || !config.provider) {
+        return NextResponse.json({
+            runtime: config.runtime,
+            needsDatabaseSetup: true,
+            isConfigured: false,
+            isLockedByEnv: config.isLockedByEnv,
+            provider: null,
+            needsSetup: false,
+            configError: null,
+        });
+    }
+
     try {
         const db = await getDatabase();
+        let userCount = 0;
 
-        // Check if any users exist
-        const result = await db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
+        if (config.provider === 'neon') {
+            try {
+                const result = await getAsync<{ count: number | string; has_v2_indexes: boolean }>(
+                    db,
+                    `SELECT
+                        (SELECT COUNT(*) FROM users) AS count,
+                        (to_regclass('public.idx_payments_member_date') IS NOT NULL) AS has_v2_indexes`
+                );
+                userCount = Number(result?.count ?? 0);
+                if (!result?.has_v2_indexes && config.connectionString) {
+                    await ensureNeonSchema(config.connectionString);
+                }
+            } catch (queryErr: any) {
+                if (queryErr?.code === '42P01' && config.connectionString) {
+                    // Fresh Neon database initialized via DATABASE_URL secret: create schema once
+                    await ensureNeonSchema(config.connectionString);
+                    userCount = 0;
+                } else {
+                    throw queryErr;
+                }
+            }
+        } else {
+            const result = await getAsync<{ count: number | string }>(
+                db,
+                'SELECT COUNT(*) as count FROM users'
+            );
+            userCount = Number(result?.count ?? 0);
+        }
 
         return NextResponse.json({
-            needsSetup: result.count === 0
+            runtime: config.runtime,
+            needsDatabaseSetup: false,
+            isConfigured: true,
+            isLockedByEnv: config.isLockedByEnv,
+            provider: config.provider,
+            needsSetup: userCount === 0,
+            configError: null,
         });
     } catch (error) {
+        if (error instanceof DatabaseNotConfiguredError) {
+            return NextResponse.json({
+                runtime: config.runtime,
+                needsDatabaseSetup: true,
+                isConfigured: false,
+                isLockedByEnv: config.isLockedByEnv,
+                provider: null,
+                needsSetup: false,
+                configError: null,
+            });
+        }
+
         console.error('Error checking setup status:', error);
-        return NextResponse.json({ error: 'Failed to check setup status' }, { status: 500 });
+        const classified = classifyNeonError(error);
+        return NextResponse.json({
+            runtime: config.runtime,
+            needsDatabaseSetup: true,
+            isConfigured: true,
+            isLockedByEnv: config.isLockedByEnv,
+            provider: config.provider,
+            needsSetup: false,
+            configError: classified.message,
+        });
     }
 }

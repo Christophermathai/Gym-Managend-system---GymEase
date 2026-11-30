@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthContext } from '@/app/lib/api-utils';
+import { loadDatabaseConfig } from '@/db/config';
 
 export async function GET(request: NextRequest) {
     try {
@@ -9,6 +10,11 @@ export async function GET(request: NextRequest) {
         }
         if (auth.role !== 'owner') {
             return NextResponse.json({ error: 'Only owners can view database backups' }, { status: 403 });
+        }
+
+        const cfg = await loadDatabaseConfig();
+        if (cfg.provider === 'neon') {
+            return NextResponse.json({ managedBy: 'neon', backups: [] });
         }
 
         // Dynamic imports to avoid build-time execution
@@ -54,6 +60,14 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Only owners can restore database' }, { status: 403 });
         }
 
+        const cfg = await loadDatabaseConfig();
+        if (cfg.provider === 'neon') {
+            return NextResponse.json(
+                { error: 'Local file restore is only available when using Local SQLite. Neon manages backups and point-in-time recovery automatically.' },
+                { status: 400 }
+            );
+        }
+
         const { filename } = await request.json();
 
         if (!filename) {
@@ -82,7 +96,7 @@ export async function POST(request: NextRequest) {
         const currentDbPath = getDatabasePath();
 
         // Close and reset the singleton database connection before replacing the file
-        closeDatabase();
+        await closeDatabase();
 
         // Create a backup of current database before restoring
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');

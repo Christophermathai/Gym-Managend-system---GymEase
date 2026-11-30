@@ -118,7 +118,6 @@ export function MemberDetail({ memberId, onClose }: MemberDetailProps) {
       if (response.ok) {
         toast.success(confirmPaymentActive ? 'Payment removed from totals' : 'Payment restored');
         fetchMemberDetails();
-        setTimeout(() => window.location.reload(), 500);
       } else {
         toast.error('Failed to update payment');
       }
@@ -180,11 +179,11 @@ export function MemberDetail({ memberId, onClose }: MemberDetailProps) {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-8 max-w-2xl w-full mx-4 shadow-2xl">
-          <div className="flex justify-center items-center min-h-[300px]">
+      <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-4">
+        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 max-w-sm w-full shadow-2xl">
+          <div className="flex justify-center items-center min-h-[200px]">
             <AnimatePresence>
-              <LottieLoader size={130} key="member-detail-loader" />
+              <LottieLoader size={96} key="member-detail-loader" />
             </AnimatePresence>
           </div>
         </div>
@@ -220,25 +219,25 @@ export function MemberDetail({ memberId, onClose }: MemberDetailProps) {
 
   return (
     <>
-      <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-8 max-w-7xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col">
+      <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 p-2.5 sm:p-4 backdrop-blur-sm">
+        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 lg:p-8 max-w-7xl w-full max-h-[92dvh] overflow-y-auto shadow-2xl flex flex-col">
           {/* Header */}
-          <div className="flex items-center justify-between mb-6 pb-4 border-b border-obsidian-700 shrink-0">
-            <h2 className="text-2xl font-bold text-industrial-50 uppercase tracking-wide">Member Details</h2>
+          <div className="flex items-center justify-between mb-4 sm:mb-6 pb-3 sm:pb-4 border-b border-obsidian-700 shrink-0">
+            <h2 className="text-xl sm:text-2xl font-bold text-industrial-50 uppercase tracking-wide">Member Details</h2>
             <button
               onClick={onClose}
-              className="text-industrial-400 hover:text-industrial-50 transition-colors"
+              className="p-1.5 text-industrial-400 hover:text-industrial-50 transition-colors"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.5fr] gap-8 flex-1 min-h-0">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.5fr] gap-5 sm:gap-8 flex-1 min-h-0">
             {/* Left Column: Details & Subscription */}
-            <div className="space-y-6 flex flex-col overflow-y-auto pr-2 custom-scrollbar">
+            <div className="space-y-4 sm:space-y-6 flex flex-col lg:overflow-y-auto lg:pr-2 custom-scrollbar">
               {/* Member Info Card */}
-              <div className="bg-obsidian-900 border border-obsidian-700/50 rounded-lg p-6 border-l-4 border-l-electric-500 relative shrink-0">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-obsidian-900 border border-obsidian-700/50 rounded-lg p-4 sm:p-6 border-l-4 border-l-electric-500 relative shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                   <div>
                     <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1">Name</p>
                     <p className="text-xl font-bold text-industrial-50 uppercase">{member.name}</p>
@@ -357,14 +356,14 @@ export function MemberDetail({ memberId, onClose }: MemberDetailProps) {
             </div>
 
             {/* Right Column: Payments */}
-            <div className="flex flex-col h-[600px] lg:h-auto">
+            <div className="flex flex-col min-w-0">
               {/* Payments Section */}
-              <div className="bg-obsidian-900 border border-obsidian-700/50 rounded-lg p-6 border-l-4 border-l-green-500 flex-1 flex flex-col h-full min-h-0">
+              <div className="bg-obsidian-900 border border-obsidian-700/50 rounded-lg p-4 sm:p-6 border-l-4 border-l-green-500 flex-1 flex flex-col h-full min-h-0">
                 <h3 className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-4">Payment History</h3>
 
                 {payments && payments.length > 0 ? (
                   <div className="flex flex-col h-full">
-                    <div className="overflow-x-auto overflow-y-auto border border-obsidian-600 rounded flex-1 custom-scrollbar">
+                    <div className="overflow-x-auto overflow-y-auto border border-obsidian-600 rounded flex-1 max-h-[50dvh] lg:max-h-none custom-scrollbar">
                       <table className="w-full text-sm">
                         <thead className="bg-obsidian-900 border-b border-obsidian-600 sticky top-0 z-10">
                           <tr>
@@ -399,7 +398,7 @@ export function MemberDetail({ memberId, onClose }: MemberDetailProps) {
                                 <td className="py-3 px-4 text-right">
                                   <button
                                     onClick={() => handleTogglePayment(payment.id, payment.is_active)}
-                                    className={`px-3 py-1.5 rounded text-xs font-bold tracking-wider transition-colors uppercase opacity-0 group-hover:opacity-100 ${isActive
+                                    className={`px-3 py-1.5 rounded text-xs font-bold tracking-wider transition-colors uppercase opacity-100 lg:opacity-0 lg:group-hover:opacity-100 ${isActive
                                       ? 'bg-red-500/10 text-red-500 border border-red-500/30 hover:bg-red-500/20'
                                       : 'bg-green-500/10 text-green-500 border border-green-500/30 hover:bg-green-500/20'
                                       }`}
@@ -446,10 +445,10 @@ export function MemberDetail({ memberId, onClose }: MemberDetailProps) {
           </div>
 
           {/* Close Button */}
-          <div className="mt-8 flex justify-end shrink-0">
+          <div className="mt-5 sm:mt-8 flex justify-end shrink-0">
             <button
               onClick={onClose}
-              className="px-8 py-3 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded text-xs font-bold uppercase tracking-wider hover:text-industrial-50 hover:border-industrial-400 transition-colors"
+              className="w-full sm:w-auto px-8 py-3 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded text-xs font-bold uppercase tracking-wider hover:text-industrial-50 hover:border-industrial-400 transition-colors"
             >
               CLOSE DETAILS
             </button>

@@ -1,12 +1,20 @@
 'use client';
 
 import { motion, AnimatePresence } from 'framer-motion';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { MemberDetail } from './MemberDetail';
 import { toast } from 'sonner';
 import LottieLoader from './LottieLoader';
 import { LowBalanceModal } from './LowBalanceModal';
+import { ShieldAlert, AlertTriangle, X, Loader2 } from 'lucide-react';
+import {
+  MESSAGE_BACKEND_URL,
+  ParsedBackendError,
+  parseBackendResponse,
+  parseBackendNetworkError,
+} from '@/app/lib/messageBackend';
+import { fetchCachedSettings, invalidateSettingsCache } from '@/app/lib/clientCache';
 
 interface Member {
   id: string;
@@ -28,9 +36,12 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [formData, setFormData] = useState<Partial<Member>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [showLowBalance, setShowLowBalance] = useState(false);
   const [gymSettings, setGymSettings] = useState<{ api_key?: string; whatsapp_mode?: string; available_credits?: number; gym_id?: string } | null>(null);
+  const [whatsappError, setWhatsappError] = useState<ParsedBackendError | null>(null);
 
   // Filter & sort states
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'paid' | 'unpaid'>(initialFilter === 'unpaid' ? 'unpaid' : 'all');
@@ -54,11 +65,12 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
   useEffect(() => {
     fetchMembers();
-    // Also fetch gym settings to know the WhatsApp mode and API key
+    // Fetch cached gym settings to know the WhatsApp mode and API key
     if (token) {
-      fetch('/api/settings', { headers: { 'Authorization': `Bearer ${token}` } })
-        .then(r => r.json())
-        .then(d => setGymSettings(d))
+      fetchCachedSettings(token)
+        .then((d) => {
+          if (d) setGymSettings(d);
+        })
         .catch(() => {});
     }
   }, [token]);
@@ -84,25 +96,25 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
     }
   };
 
-  const BACKEND_URL = process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL || 'https://gymease-backend.vercel.app';
-
   const sendWhatsAppReminder = async (member: Member) => {
+    setWhatsappError(null);
     try {
-      // Fetch latest gym settings
-      const settingsRes = await fetch('/api/settings', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const settings = await settingsRes.json();
+      // Read cached gym settings (avoids redundant Neon round trip on every WhatsApp click)
+      const settings = gymSettings || (await fetchCachedSettings(token || '')) || {};
+      if (!gymSettings && settings) {
+        setGymSettings(settings);
+      }
       const gymName = settings.gym_name || 'Gym Ease';
       const isAutomated = settings.whatsapp_mode === 'automated';
-      const apiKey = settings.api_key;
+      const apiKey = (settings.api_key || '').trim();
       const availableCredits = settings.available_credits ?? 0;
 
       // Build message from template
-      const DEFAULT_MSG = `Hello {member_name},\n\nThis is a friendly reminder from *{gym_name}* regarding your membership fees.\n\n*Payment Details:*\n- Last Payment: {last_payment_date}\n- Membership Expires: {subscription_end_date}\n- Status: Payment Pending\n\nYour payment is currently overdue. Please make the payment at your earliest convenience.\n\nThank you for your cooperation!\n\nBest regards,\n{gym_name} Team`;
+      const DEFAULT_MSG = `Hello {member_name},\n\nThis is a friendly reminder from *{gym_name}* regarding your membership fees.\n\n*Payment Details:*\n- Last Payment: {last_payment_date}\n- Membership Expires: {subscription_end_date}\n- Status: Payment Pending\n\nYour payment is currently overdue. Please make the payment at your earliest convenience to continue enjoying our services without interruption.\n\nPlease visit the gym or contact us to complete your payment.\n\nThank you for your cooperation!\n\nBest regards,\n{gym_name} Team`;
 
+      // member.payments is sorted DESC by payment_date, so index 0 is the latest payment
       const lastPayment = member.payments && member.payments.length > 0
-        ? member.payments[member.payments.length - 1] : null;
+        ? member.payments[0] : null;
       const activeSubscription = member.subscriptions?.find((sub: any) => sub.status === 'active') || null;
       const lastPaymentDate = lastPayment ? new Date(lastPayment.payment_date).toLocaleDateString('en-IN') : 'N/A';
       const subscriptionEndDate = activeSubscription ? new Date(activeSubscription.end_date).toLocaleDateString('en-IN') : 'N/A';
@@ -114,48 +126,81 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
         .replace(/\{last_payment_date\}/g, lastPaymentDate)
         .replace(/\{subscription_end_date\}/g, subscriptionEndDate);
 
-      // AUTOMATED MODE
+      // AUTOMATED MODE — missing API key
+      if (isAutomated && !apiKey) {
+        const missingKeyErr: ParsedBackendError = {
+          kind: 'INVALID_API_KEY',
+          title: 'WhatsApp API Key Missing',
+          message: 'Automated WhatsApp mode is enabled, but no API key is configured. Please open Settings → WhatsApp Automation to add your GymEase API key. Opening manual WhatsApp for now.',
+        };
+        setWhatsappError(missingKeyErr);
+        toast.warning(missingKeyErr.title, {
+          description: missingKeyErr.message,
+          duration: 8000,
+        });
+      }
+
+      // AUTOMATED MODE — send via messaging backend
       if (isAutomated && apiKey) {
-        // If local cache says 0, check if credits are actually available before blocking
         if (availableCredits <= 0) {
           setShowLowBalance(true);
           return;
         }
 
-        const res = await fetch(`${BACKEND_URL}/api/messages/send`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({ 
-            phone: member.phone, 
-            parameters: [member.name, gymName, lastPaymentDate, subscriptionEndDate] 
-          }),
-        });
-
-        const data = await res.json();
-
-        if (data.success) {
-          // Update local cache with returned balance
-          await fetch('/api/settings', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-            body: JSON.stringify({ ...settings, available_credits: data.remainingCredits }),
+        try {
+          const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/send`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              phone: member.phone,
+              parameters: [member.name, gymName, lastPaymentDate, subscriptionEndDate],
+            }),
           });
-          setGymSettings(prev => prev ? { ...prev, available_credits: data.remainingCredits } : prev);
-          toast.success(`WhatsApp sent to ${member.name}! (${data.remainingCredits} credits left)`);
-        } else if (data.error === 'INSUFFICIENT_CREDITS') {
-          // Backend confirmed 0 credits — update cache and show QR
-          await fetch('/api/settings', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-            body: JSON.stringify({ ...settings, available_credits: 0 }),
+
+          const result = await parseBackendResponse<{ success?: boolean; remainingCredits?: number }>(res);
+
+          if (result.ok && result.data) {
+            const remaining = result.data.remainingCredits ?? Math.max(0, availableCredits - 1);
+            await fetch('/api/settings', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              body: JSON.stringify({ ...settings, available_credits: remaining }),
+            });
+            invalidateSettingsCache();
+            setGymSettings(prev => prev ? { ...prev, available_credits: remaining } : prev);
+            toast.success(`WhatsApp sent to ${member.name}! (${remaining} credits left)`);
+          } else if (result.error?.kind === 'INSUFFICIENT_CREDITS') {
+            await fetch('/api/settings', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              body: JSON.stringify({ ...settings, available_credits: 0 }),
+            });
+            invalidateSettingsCache();
+            setGymSettings(prev => prev ? { ...prev, available_credits: 0 } : prev);
+            setShowLowBalance(true);
+          } else {
+            const errObj: ParsedBackendError = result.error || {
+              kind: 'UNKNOWN',
+              title: 'Failed to Send WhatsApp Message',
+              message: 'The messaging backend could not send this reminder. Please try again.',
+            };
+            setWhatsappError(errObj);
+            toast.error(errObj.title, {
+              description: errObj.message,
+              duration: 8000,
+            });
+          }
+        } catch (sendErr) {
+          console.error('Automated WhatsApp send error:', sendErr);
+          const netErr = parseBackendNetworkError(sendErr);
+          setWhatsappError(netErr);
+          toast.error(netErr.title, {
+            description: netErr.message,
+            duration: 7000,
           });
-          setGymSettings(prev => prev ? { ...prev, available_credits: 0 } : prev);
-          setShowLowBalance(true);
-        } else {
-          toast.error('Failed to send message: ' + (data.message || 'Unknown error'));
         }
         return;
       }
@@ -177,7 +222,12 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
       }
     } catch (error) {
       console.error('Error sending WhatsApp reminder:', error);
-      toast.error('Failed to send WhatsApp message');
+      const netErr = parseBackendNetworkError(error);
+      setWhatsappError(netErr);
+      toast.error(netErr.title, {
+        description: netErr.message,
+        duration: 7000,
+      });
     }
   };
 
@@ -188,6 +238,10 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
   };
 
   const handleSave = async () => {
+    if (submittingRef.current) return;
+
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const response = await fetch(`/api/members/${editingMember?.id}`, {
         method: 'PATCH',
@@ -211,6 +265,9 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
       }
     } catch (error) {
       toast.error('Error updating member');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -242,7 +299,6 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
         setShowDeleteConfirm(false);
         setMemberToDelete(null);
         fetchMembers();
-        setTimeout(() => window.location.reload(), 500);
       } else {
         toast.error('Failed to delete member');
       }
@@ -253,9 +309,9 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
   if (loading) {
     return (
-      <div className="p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg flex items-center justify-center min-h-[400px]">
+      <div className="flex justify-center items-center min-h-[260px] sm:min-h-[340px]">
         <AnimatePresence>
-          <LottieLoader size={130} key="member-loader" />
+          <LottieLoader size={96} key="member-loader" />
         </AnimatePresence>
       </div>
     );
@@ -320,20 +376,21 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
             setGymSettings(prev => prev ? { ...prev, available_credits: credits } : prev);
             setShowLowBalance(false);
           }}
+          onInvalidApiKey={(err) => setWhatsappError(err)}
         />
       )}
       <motion.div
-        className="p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg"
+        className="p-4 sm:p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
       >
-        <div className="flex items-center justify-between mb-6 border-b border-obsidian-700 pb-4">
-          <h2 className="text-2xl font-bold text-industrial-50 font-sans tracking-tight">Members Directory</h2>
-          <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5 sm:mb-6 border-b border-obsidian-700 pb-4">
+          <h2 className="text-xl sm:text-2xl font-bold text-industrial-50 font-sans tracking-tight">Members Directory</h2>
+          <div className="flex items-center gap-3">
             <button
               onClick={() => fetchMembers()}
-              className="px-4 py-2 bg-obsidian-700 text-industrial-50 border border-obsidian-600 rounded hover:border-electric-500 hover:text-electric-500 transition-colors flex items-center gap-2 text-sm font-medium"
+              className="px-3 sm:px-4 py-2 bg-obsidian-700 text-industrial-50 border border-obsidian-600 rounded hover:border-electric-500 hover:text-electric-500 transition-colors flex items-center gap-2 text-xs sm:text-sm font-medium"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -343,8 +400,45 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
           </div>
         </div>
 
+        {/* Messaging Backend / API Key Error Banner */}
+        {whatsappError && (
+          <div
+            role="alert"
+            className="mb-5 p-3.5 sm:p-4 bg-red-500/10 border border-red-500/40 rounded-lg flex items-start justify-between gap-3"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              {whatsappError.kind === 'INVALID_API_KEY' ? (
+                <ShieldAlert className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-bold text-red-500 uppercase tracking-wider">
+                  {whatsappError.title}
+                </p>
+                <p className="text-xs sm:text-sm text-industrial-200 leading-relaxed">
+                  {whatsappError.message}
+                </p>
+                {whatsappError.detail && whatsappError.detail !== whatsappError.message && (
+                  <p className="text-[11px] font-mono text-red-400/90 break-words">
+                    Server response: {whatsappError.detail}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWhatsappError(null)}
+              aria-label="Dismiss error"
+              className="p-1 text-industrial-400 hover:text-industrial-50 rounded transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Filters */}
-        <div className="mb-6 space-y-4">
+        <div className="mb-5 sm:mb-6 space-y-3 sm:space-y-4">
           {/* Search */}
           <div>
             <input
@@ -352,15 +446,15 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
               placeholder="Search members by name or phone..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-4 py-2.5 bg-obsidian-900 border border-obsidian-600 rounded text-industrial-50 focus:outline-none focus:border-electric-500 focus:ring-1 focus:ring-electric-500 placeholder:text-obsidian-600"
+              className="w-full px-3.5 sm:px-4 py-2.5 bg-obsidian-900 border border-obsidian-600 rounded text-industrial-50 text-sm focus:outline-none focus:border-electric-500 focus:ring-1 focus:ring-electric-500 placeholder:text-industrial-500"
             />
           </div>
 
           {/* Filter & Sort Controls */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             {/* Payment Status Filter */}
             <div>
-              <label className="block text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Payment Status</label>
+              <label className="block text-[11px] sm:text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Payment Status</label>
               <select
                 value={paymentFilter}
                 onChange={(e) => setPaymentFilter(e.target.value as any)}
@@ -374,7 +468,7 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
             {/* Balance Filter */}
             <div>
-              <label className="block text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Balance</label>
+              <label className="block text-[11px] sm:text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Balance</label>
               <select
                 value={balanceFilter}
                 onChange={(e) => setBalanceFilter(e.target.value as any)}
@@ -388,7 +482,7 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
             {/* Duration Filter */}
             <div>
-              <label className="block text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Duration</label>
+              <label className="block text-[11px] sm:text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Duration</label>
               <select
                 value={durationFilter}
                 onChange={(e) => setDurationFilter(e.target.value as any)}
@@ -404,7 +498,7 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
             {/* Sort By */}
             <div>
-              <label className="block text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Sort By</label>
+              <label className="block text-[11px] sm:text-xs font-bold text-industrial-400 uppercase tracking-wider mb-1.5 border-l-2 border-electric-500 pl-2">Sort By</label>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
@@ -418,7 +512,7 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
             </div>
 
             {/* Clear Filters */}
-            <div className="flex items-end">
+            <div className="flex items-end sm:col-span-2 md:col-span-1">
               <button
                 onClick={() => {
                   setPaymentFilter('all');
@@ -441,8 +535,88 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
           </div>
         </div>
 
-        {/* Members Table */}
-        <div className="overflow-x-auto border border-obsidian-600 rounded">
+        {/* Mobile Member Cards */}
+        <div className="md:hidden space-y-3">
+          {filteredMembers && filteredMembers.length > 0 ? (
+            filteredMembers.map((member) => (
+              <div
+                key={member.id}
+                className="p-4 bg-obsidian-900 border border-obsidian-700 rounded-lg space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <button
+                      onClick={() => setSelectedMemberId(member.id)}
+                      className="text-industrial-50 font-bold uppercase hover:text-electric-500 transition-colors text-left text-base break-words"
+                    >
+                      {member.name}
+                    </button>
+                    <div className="font-mono text-xs text-industrial-300 mt-1">{member.phone}</div>
+                    {member.email && <div className="font-mono text-[11px] text-industrial-400 truncate">{member.email}</div>}
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-1.5 shrink-0">
+                    <span className={`px-2 py-0.5 rounded-[2px] text-[10px] font-bold uppercase tracking-wider border ${member.is_active
+                      ? 'bg-electric-500/10 border-electric-500/30 text-electric-500'
+                      : 'bg-obsidian-600 border-obsidian-500 text-industrial-400'
+                      }`}>
+                      {member.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                    {!hasPaidFees(member) && (
+                      <span className="px-2 py-0.5 rounded-[2px] text-[10px] font-bold uppercase tracking-wider border bg-red-500/10 border-red-500/30 text-red-500">
+                        Unpaid
+                      </span>
+                    )}
+                    {hasOutstandingBalance(member) && (
+                      <span className="px-2 py-0.5 rounded-[2px] text-[10px] font-bold uppercase tracking-wider border bg-steelgold-500/10 border-steelgold-500/30 text-steelgold-500">
+                        Bal Due
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-obsidian-800">
+                  <button
+                    onClick={() => setSelectedMemberId(member.id)}
+                    className="flex-1 px-3 py-2 bg-obsidian-800 text-electric-400 border border-electric-500/30 rounded text-xs font-bold uppercase tracking-wider text-center"
+                  >
+                    Details
+                  </button>
+                  {!hasPaidFees(member) && (
+                    <button
+                      onClick={() => sendWhatsAppReminder(member)}
+                      className="px-3 py-2 bg-green-500/10 text-green-500 border border-green-500/30 rounded inline-flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider"
+                      title="Send WhatsApp Reminder"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+                      </svg>
+                      Remind
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleEditClick(member)}
+                    className="px-3 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded text-xs font-bold uppercase tracking-wider"
+                  >
+                    EDIT
+                  </button>
+                  <button
+                    onClick={() => handleDelete(member.id)}
+                    className="px-3 py-2 bg-red-500/10 text-red-500 border border-red-500/30 rounded text-xs font-bold uppercase tracking-wider"
+                  >
+                    DEL
+                  </button>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="p-8 text-center text-industrial-400 font-mono text-xs border border-obsidian-700 border-dashed rounded">
+              [ NO MEMBERS FOUND IN DATABASE ]
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Members Table */}
+        <div className="hidden md:block overflow-x-auto border border-obsidian-600 rounded">
           <table className="w-full text-sm text-left">
             <thead className="bg-obsidian-900 border-b border-obsidian-600">
               <tr>
@@ -495,7 +669,7 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
                       </div>
                     </td>
                     <td className="px-4 py-3 align-middle text-right">
-                      <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center justify-end gap-2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
                         {!hasPaidFees(member) && (
                           <button
                             onClick={() => sendWhatsAppReminder(member)}
@@ -537,8 +711,8 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
       {/* Edit Modal */}
       {showEditModal && editingMember && (
-        <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-          <div className="bg-obsidian-800 border border-obsidian-600 rounded shadow-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-2xl p-4 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto space-y-4">
             <h3 className="text-xl font-bold mb-6 text-industrial-50 border-b border-obsidian-700 pb-2">Edit Member</h3>
 
             <div className="space-y-4">
@@ -602,16 +776,27 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
 
             <div className="mt-8 pt-4 border-t border-obsidian-700 flex justify-end space-x-3">
               <button
+                type="button"
                 onClick={() => setShowEditModal(false)}
-                className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors"
+                disabled={submitting}
+                className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 CANCEL
               </button>
               <button
+                type="button"
                 onClick={handleSave}
-                className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors"
+                disabled={submitting}
+                className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                SAVE CHANGES
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    SAVING...
+                  </>
+                ) : (
+                  'SAVE CHANGES'
+                )}
               </button>
             </div>
           </div>

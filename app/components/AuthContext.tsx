@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { clearAllClientCaches } from '@/app/lib/clientCache';
 
 interface User {
   id: string;
@@ -66,10 +67,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error('Sign in failed');
     }
 
+    const data = await response.json();
     setToken('http-only-cookie-active');
-    const userRes = await fetch('/api/users/current-user');
-    if (userRes.ok) {
-      setUser(await userRes.json());
+    if (data?.user) {
+      setUser(data.user);
+    } else {
+      const userRes = await fetch('/api/users/current-user');
+      if (userRes.ok) {
+        setUser(await userRes.json());
+      }
     }
   };
 
@@ -84,15 +90,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error('Sign up failed');
     }
 
+    const data = await response.json();
     setToken('http-only-cookie-active');
-    const userRes = await fetch('/api/users/current-user');
-    if (userRes.ok) {
-      setUser(await userRes.json());
+    if (data?.user) {
+      setUser(data.user);
+    } else {
+      const userRes = await fetch('/api/users/current-user');
+      if (userRes.ok) {
+        setUser(await userRes.json());
+      }
     }
   };
 
   const signOut = async () => {
     await fetch('/api/auth/sign-out', { method: 'POST' });
+    clearAllClientCaches();
     setToken(null);
     setUser(null);
   };

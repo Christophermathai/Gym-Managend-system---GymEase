@@ -387,7 +387,7 @@ export function Reports() {
                 <p className="text-industrial-400 text-[10px] uppercase font-bold tracking-widest mb-6">Generate reports on-demand. Reports are never generated automatically.</p>
 
                 {/* Controls */}
-                <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-5 shadow-lg">
+                <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-5 shadow-lg">
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
                         {/* Report Type */}
                         <div>

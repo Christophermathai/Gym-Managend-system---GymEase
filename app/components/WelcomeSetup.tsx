@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PasswordInput } from './ui/PasswordInput';
+import { ThemeToggle } from './ui/ThemeToggle';
 
 export function WelcomeSetup() {
     const [loading, setLoading] = useState(false);
@@ -71,6 +73,11 @@ export function WelcomeSetup() {
             <div className="max-w-2xl w-full bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-2xl p-8 relative overflow-hidden">
                 {/* Decorative Accent */}
                 <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-electric-500 to-electric-600"></div>
+
+                {/* Theme Toggle */}
+                <div className="absolute top-5 right-5 z-20">
+                    <ThemeToggle />
+                </div>
 
                 {/* Header */}
                 <div className="text-center mb-10">
@@ -179,8 +186,7 @@ export function WelcomeSetup() {
                                     <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-2 pl-2">
                                         Password <span className="text-red-500">*</span>
                                     </label>
-                                    <input
-                                        type="password"
+                                    <PasswordInput
                                         required
                                         value={formData.adminPassword}
                                         onChange={(e) => setFormData({ ...formData, adminPassword: e.target.value })}

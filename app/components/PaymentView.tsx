@@ -165,52 +165,52 @@ export function PaymentView() {
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center min-h-[400px]">
+      <div className="flex justify-center items-center min-h-[260px] sm:min-h-[340px]">
         <AnimatePresence>
-          <LottieLoader size={130} key="payment-loader" />
+          <LottieLoader size={96} key="payment-loader" />
         </AnimatePresence>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 group hover:border-electric-500 transition-colors min-w-0 overflow-hidden">
-          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-2 flex items-center gap-2 truncate">
-            <svg className="w-4 h-4 text-electric-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
-            Total Payments
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 group hover:border-electric-500 transition-colors min-w-0 overflow-hidden">
+          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1.5 sm:mb-2 flex items-center gap-1.5 sm:gap-2 truncate">
+            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-electric-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+            <span className="truncate">Total Payments</span>
           </p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-mono text-industrial-50 truncate" title={filteredPayments.length.toString()}>{filteredPayments.length}</p>
+          <p className="text-lg sm:text-2xl lg:text-3xl font-mono text-industrial-50 truncate" title={filteredPayments.length.toString()}>{filteredPayments.length}</p>
         </div>
-        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 group hover:border-green-500 transition-colors min-w-0 overflow-hidden">
-          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-2 flex items-center gap-2 truncate">
-            <svg className="w-4 h-4 text-green-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            Amount Collected
+        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 group hover:border-green-500 transition-colors min-w-0 overflow-hidden">
+          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1.5 sm:mb-2 flex items-center gap-1.5 sm:gap-2 truncate">
+            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-green-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <span className="truncate">Collected</span>
           </p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-mono text-green-500 truncate" title={formatCurrency(totalAmount)}>{formatCurrency(totalAmount)}</p>
+          <p className="text-lg sm:text-2xl lg:text-3xl font-mono text-green-500 truncate" title={formatCurrency(totalAmount)}>{formatCurrency(totalAmount)}</p>
         </div>
-        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 group hover:border-red-500 transition-colors min-w-0 overflow-hidden">
-          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-2 flex items-center gap-2 truncate">
-            <svg className="w-4 h-4 text-red-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"></path></svg>
-            Balance Due
+        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 group hover:border-red-500 transition-colors min-w-0 overflow-hidden">
+          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1.5 sm:mb-2 flex items-center gap-1.5 sm:gap-2 truncate">
+            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"></path></svg>
+            <span className="truncate">Balance Due</span>
           </p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-mono text-red-500 truncate" title={formatCurrency(totalOutstanding)}>{formatCurrency(totalOutstanding)}</p>
+          <p className="text-lg sm:text-2xl lg:text-3xl font-mono text-red-500 truncate" title={formatCurrency(totalOutstanding)}>{formatCurrency(totalOutstanding)}</p>
         </div>
-        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 group hover:border-orange-500 transition-colors min-w-0 overflow-hidden">
-          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-2 flex items-center gap-2 truncate">
-            <svg className="w-4 h-4 text-orange-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path></svg>
-            Partial Payments
+        <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 group hover:border-orange-500 transition-colors min-w-0 overflow-hidden">
+          <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1.5 sm:mb-2 flex items-center gap-1.5 sm:gap-2 truncate">
+            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path></svg>
+            <span className="truncate">Partial</span>
           </p>
-          <p className="text-xl sm:text-2xl lg:text-3xl font-mono text-orange-500 truncate" title={totalPartial.toString()}>{totalPartial}</p>
+          <p className="text-lg sm:text-2xl lg:text-3xl font-mono text-orange-500 truncate" title={totalPartial.toString()}>{totalPartial}</p>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 space-y-4">
+      <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 space-y-3 sm:space-y-4">
         {/* Row 1: search + status + type + mode */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
           <div>
             <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1 border-l-2 border-electric-500 pl-2">Search</label>
             <input
@@ -266,7 +266,7 @@ export function PaymentView() {
         </div>
 
         {/* Row 2: date range + sort + refresh */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 items-end">
           <div>
             <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1">From Date</label>
             <input
@@ -324,10 +324,107 @@ export function PaymentView() {
         </div>
       </div>
 
-      {/* Payments Table */}
+      {/* Payments List */}
       {filteredPayments.length > 0 ? (
         <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Payment Cards */}
+          <div className="md:hidden divide-y divide-obsidian-700">
+            {paginatedPayments.map((payment) => (
+              <div key={payment.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-industrial-50 truncate">
+                      {payment.member_name || `MEMBER #${payment.member_id}`}
+                    </p>
+                    <p className="text-xs text-industrial-400 font-mono mt-0.5">
+                      {payment.member_phone || '—'} · {formatDate(payment.payment_date)}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-base font-bold text-green-500 font-mono">
+                      {formatCurrency(payment.amount)}
+                    </p>
+                    {(payment.balance || 0) > 0 && (
+                      <p className="text-[11px] font-bold text-red-500 font-mono">
+                        Bal: {formatCurrency(payment.balance)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${statusBadge(payment.status)}`}>
+                    {payment.status}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${payment.payment_type === 'membership' ? 'bg-electric-500/10 text-electric-500 border-electric-500/20' :
+                    payment.payment_type === 'admission' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' :
+                      payment.payment_type === 'extra_charge' ? 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20' :
+                        'bg-red-500/10 text-red-500 border-red-500/20'
+                    }`}>
+                    {payment.payment_type === 'extra_charge' ? 'EXTRA' : payment.payment_type}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${payment.payment_mode === 'cash' ? 'bg-green-500/10 text-green-500 border-green-500/20' :
+                    payment.payment_mode === 'card' ? 'bg-electric-500/10 text-electric-500 border-electric-500/20' :
+                      payment.payment_mode === 'bank_transfer' ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' :
+                        payment.payment_mode === 'upi' ? 'bg-orange-500/10 text-orange-500 border-orange-500/20' :
+                          'bg-obsidian-700 text-industrial-300 border-obsidian-500'
+                    }`}>
+                    {payment.payment_mode === 'bank_transfer' ? 'BANK' : payment.payment_mode}
+                  </span>
+                  {payment.receipt_no && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono text-industrial-400 bg-obsidian-900 border border-obsidian-700 uppercase">
+                      #{payment.receipt_no}
+                    </span>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-obsidian-700/70">
+                  {editingNoteId === payment.id ? (
+                    <div className="flex items-center gap-2">
+                      <textarea
+                        value={editingNoteValue}
+                        onChange={(e) => setEditingNoteValue(e.target.value)}
+                        className="w-full text-xs bg-obsidian-900 border border-obsidian-600 rounded p-2 focus:border-electric-500 focus:outline-none text-industrial-50 min-h-[56px]"
+                        autoFocus
+                        disabled={savingNote}
+                      />
+                      <div className="flex flex-col gap-1">
+                        <button
+                          onClick={handleSaveNote}
+                          disabled={savingNote}
+                          className="p-2 bg-green-500/20 text-green-500 hover:bg-green-500/30 rounded transition-colors"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => setEditingNoteId(null)}
+                          disabled={savingNote}
+                          className="p-2 bg-obsidian-700 text-industrial-400 hover:text-industrial-50 rounded transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono text-industrial-400">
+                      <span className="truncate">{payment.notes ? `NOTE: ${payment.notes}` : 'No notes'}</span>
+                      <button
+                        onClick={() => handleEditNote(payment)}
+                        className="px-2 py-1 text-electric-400 bg-electric-500/10 border border-electric-500/20 rounded inline-flex items-center gap-1 shrink-0"
+                        title="Edit notes"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Note</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Payments Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full">
               <thead className="bg-obsidian-900/50 border-b border-obsidian-700">
                 <tr>
@@ -346,7 +443,7 @@ export function PaymentView() {
               </thead>
               <tbody className="divide-y divide-obsidian-700">
                 {paginatedPayments.map((payment) => (
-                  <tr key={payment.id} className="hover:bg-white/5 transition-colors group">
+                  <tr key={payment.id} className="hover:bg-obsidian-700/40 transition-colors group">
                     <td className="px-4 py-3 text-sm text-industrial-50 font-bold pl-6">
                       {payment.member_name || `MEMBER #${payment.member_id}`}
                     </td>
@@ -422,7 +519,7 @@ export function PaymentView() {
                           <span className="leading-snug">{payment.notes || '—'}</span>
                           <button
                             onClick={() => handleEditNote(payment)}
-                            className="opacity-0 group-hover:opacity-100 p-1.5 text-industrial-500 hover:text-electric-500 hover:bg-electric-500/10 rounded transition-all flex-shrink-0"
+                            className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 p-1.5 text-industrial-500 hover:text-electric-500 hover:bg-electric-500/10 rounded transition-all flex-shrink-0"
                             title="Edit notes"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -435,26 +532,26 @@ export function PaymentView() {
               </tbody>
             </table>
           </div>
-          <div className="px-6 py-3 bg-obsidian-900/50 border-t border-obsidian-700 flex justify-between items-center text-xs font-mono text-industrial-500 uppercase tracking-widest">
+          <div className="px-4 sm:px-6 py-3 bg-obsidian-900/50 border-t border-obsidian-700 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs font-mono text-industrial-500 uppercase tracking-widest">
             <span>{filteredPayments.length} RECORD{filteredPayments.length !== 1 ? 'S' : ''}</span>
             {filteredPayments.length > itemsPerPage && (
-              <div className="flex gap-4 items-center">
+              <div className="flex gap-3 sm:gap-4 items-center">
                 <button
                   type="button"
                   onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                   disabled={currentPage === 1}
-                  className="px-2.5 py-1 bg-obsidian-950 border border-obsidian-700 text-industrial-300 hover:text-industrial-50 disabled:opacity-30 disabled:pointer-events-none rounded transition-colors"
+                  className="px-2.5 py-1.5 bg-obsidian-950 border border-obsidian-700 text-industrial-300 hover:text-industrial-50 disabled:opacity-30 disabled:pointer-events-none rounded transition-colors"
                 >
                   ← PREV
                 </button>
                 <span className="text-industrial-400">
-                  PAGE {currentPage} OF {Math.ceil(filteredPayments.length / itemsPerPage)}
+                  PAGE {currentPage} / {Math.ceil(filteredPayments.length / itemsPerPage)}
                 </span>
                 <button
                   type="button"
                   onClick={() => setCurrentPage(prev => Math.min(prev + 1, Math.ceil(filteredPayments.length / itemsPerPage)))}
                   disabled={currentPage >= Math.ceil(filteredPayments.length / itemsPerPage)}
-                  className="px-2.5 py-1 bg-obsidian-950 border border-obsidian-700 text-industrial-300 hover:text-industrial-50 disabled:opacity-30 disabled:pointer-events-none rounded transition-colors"
+                  className="px-2.5 py-1.5 bg-obsidian-950 border border-obsidian-700 text-industrial-300 hover:text-industrial-50 disabled:opacity-30 disabled:pointer-events-none rounded transition-colors"
                 >
                   NEXT →
                 </button>

@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
 import { ConfirmDialog } from './ConfirmDialog';
 import { formatCurrency } from '@/app/lib/utils';
 import LottieLoader from './LottieLoader';
+import { Loader2 } from 'lucide-react';
+import { invalidateFeePlansCache } from '@/app/lib/clientCache';
 
 interface FeePlan {
   id: string;
@@ -29,6 +31,9 @@ export function FeePlanManagement() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingPlan, setEditingPlan] = useState<FeePlan | null>(null);
   const [formData, setFormData] = useState<Partial<FeePlan>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     fetchPlans();
@@ -66,8 +71,10 @@ export function FeePlanManagement() {
   };
 
   const handleSave = async () => {
-    if (!editingPlan) return;
+    if (!editingPlan || submittingRef.current) return;
 
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const response = await fetch(`/api/fee-plans/${editingPlan.id}`, {
         method: 'PUT',
@@ -79,6 +86,7 @@ export function FeePlanManagement() {
       });
 
       if (response.ok) {
+        invalidateFeePlansCache();
         toast.success('Fee plan updated successfully');
         setShowEditModal(false);
         fetchPlans();
@@ -87,10 +95,17 @@ export function FeePlanManagement() {
       }
     } catch (error) {
       toast.error('Error updating fee plan');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
   const handleAdd = async () => {
+    if (submittingRef.current) return;
+
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const response = await fetch('/api/fee-plans', {
         method: 'POST',
@@ -102,6 +117,7 @@ export function FeePlanManagement() {
       });
 
       if (response.ok) {
+        invalidateFeePlansCache();
         toast.success('Fee plan created successfully');
         setShowAddModal(false);
         fetchPlans();
@@ -111,6 +127,9 @@ export function FeePlanManagement() {
       }
     } catch (error) {
       toast.error('Error creating fee plan');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -121,8 +140,9 @@ export function FeePlanManagement() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteId) return;
+    if (!deleteId || deleting) return;
 
+    setDeleting(true);
     try {
       const response = await fetch(`/api/fee-plans/${deleteId}`, {
         method: 'DELETE',
@@ -130,32 +150,33 @@ export function FeePlanManagement() {
       });
 
       if (response.ok) {
+        invalidateFeePlansCache();
         toast.success('Fee plan deleted successfully');
         fetchPlans();
-        setTimeout(() => window.location.reload(), 500);
       } else {
         toast.error('Failed to delete fee plan');
       }
     } catch (error) {
       toast.error('Error deleting fee plan');
     } finally {
+      setDeleting(false);
       setDeleteId(null);
     }
   };
 
   if (loading) return (
-    <div className="p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg flex items-center justify-center min-h-[400px]">
-      <LottieLoader size={130} />
+    <div className="flex justify-center items-center min-h-[260px] sm:min-h-[340px]">
+      <LottieLoader size={96} />
     </div>
   );
 
   return (
-    <div className="p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg">
-      <div className="flex justify-between items-center mb-6 border-b border-obsidian-700 pb-4">
-        <h2 className="text-2xl font-bold text-industrial-50 font-sans tracking-tight">Fee Plans</h2>
+    <div className="p-4 sm:p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-5 sm:mb-6 border-b border-obsidian-700 pb-4">
+        <h2 className="text-xl sm:text-2xl font-bold text-industrial-50 font-sans tracking-tight">Fee Plans</h2>
         <button
           onClick={handleAddClick}
-          className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 transition-colors flex items-center gap-2 text-sm font-medium"
+          className="px-3.5 sm:px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 transition-colors flex items-center gap-2 text-xs sm:text-sm font-medium"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
           Add Plan
@@ -237,8 +258,11 @@ export function FeePlanManagement() {
           plan={formData as FeePlan}
           onChange={setFormData}
           onSave={handleSave}
-          onClose={() => setShowEditModal(false)}
+          onClose={() => { if (!submitting) setShowEditModal(false); }}
           title="Edit Fee Plan"
+          submitting={submitting}
+          submitLabel="SAVE CHANGES"
+          loadingLabel="SAVING..."
         />
       )}
 
@@ -248,8 +272,11 @@ export function FeePlanManagement() {
           plan={formData as FeePlan}
           onChange={setFormData}
           onSave={handleAdd}
-          onClose={() => setShowAddModal(false)}
+          onClose={() => { if (!submitting) setShowAddModal(false); }}
           title="Add Fee Plan"
+          submitting={submitting}
+          submitLabel="CREATE PLAN"
+          loadingLabel="CREATING PLAN..."
         />
       )}
 
@@ -258,9 +285,11 @@ export function FeePlanManagement() {
         title="Delete Fee Plan?"
         message="This fee plan will be permanently deleted. Members currently on this plan will not be affected."
         confirmLabel="DELETE"
+        loadingLabel="DELETING..."
+        loading={deleting}
         variant="danger"
         onConfirm={confirmDelete}
-        onCancel={() => setDeleteId(null)}
+        onCancel={() => { if (!deleting) setDeleteId(null); }}
       />
     </div>
   );
@@ -272,17 +301,23 @@ function PlanModal({
   onSave,
   onClose,
   title,
+  submitting = false,
+  submitLabel = 'SAVE PLAN',
+  loadingLabel = 'SAVING...',
 }: {
   plan: FeePlan;
   onChange: (data: Partial<FeePlan>) => void;
   onSave: () => void;
   onClose: () => void;
   title: string;
+  submitting?: boolean;
+  submitLabel?: string;
+  loadingLabel?: string;
 }) {
   return (
-    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-      <div className="bg-obsidian-800 border border-obsidian-600 rounded shadow-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-        <h3 className="text-xl font-bold mb-6 text-industrial-50 border-b border-obsidian-700 pb-2">{title}</h3>
+    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-2xl p-4 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
+        <h3 className="text-lg sm:text-xl font-bold mb-5 sm:mb-6 text-industrial-50 border-b border-obsidian-700 pb-2">{title}</h3>
 
         <div className="space-y-4">
           <div>
@@ -296,7 +331,7 @@ function PlanModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-industrial-400 uppercase mb-1">Duration (mo)</label>
               <input
@@ -320,7 +355,7 @@ function PlanModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-industrial-400 uppercase mb-1">Admission Fee</label>
               <input
@@ -410,16 +445,27 @@ function PlanModal({
 
         <div className="mt-8 pt-4 border-t border-obsidian-700 flex justify-end space-x-3">
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors"
+            disabled={submitting}
+            className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             CANCEL
           </button>
           <button
+            type="button"
             onClick={onSave}
-            className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors"
+            disabled={submitting}
+            className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            SAVE PLAN
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {loadingLabel}
+              </>
+            ) : (
+              submitLabel
+            )}
           </button>
         </div>
       </div>

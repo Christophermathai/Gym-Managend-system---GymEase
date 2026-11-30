@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, Variants, AnimatePresence } from 'framer-motion';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { useModals } from './ModalContext';
 import { toast } from 'sonner';
@@ -36,6 +36,7 @@ export function TrainerDashboard() {
   const [showAssignedLeads, setShowAssignedLeads] = useState(true);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'members'>('dashboard');
   const [memberFilter, setMemberFilter] = useState<'unpaid' | 'partial' | null>(null);
+  const wasAddLeadModalOpenRef = useRef(false);
 
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
@@ -83,13 +84,17 @@ export function TrainerDashboard() {
     }
   }, [token]);
 
-  // Refresh leads when modal closes (after adding new lead)
+  // Refresh leads only when AddLeadModal transitions from open -> closed
   useEffect(() => {
-    if (!showAddLeadModal) {
-      // Small delay to ensure the modal has fully closed and data is committed
+    if (showAddLeadModal) {
+      wasAddLeadModalOpenRef.current = true;
+      return undefined;
+    }
+    if (wasAddLeadModalOpenRef.current) {
+      wasAddLeadModalOpenRef.current = false;
       const timer = setTimeout(() => {
         fetchLeads();
-      }, 500);
+      }, 300);
       return () => clearTimeout(timer);
     }
     return undefined;
@@ -218,17 +223,17 @@ export function TrainerDashboard() {
 
   return (
     <motion.div
-      className="space-y-8"
+      className="space-y-5 sm:space-y-8"
       variants={containerVariants}
       initial="hidden"
       animate="visible"
     >
       {/* Tab Navigation */}
       <div className="border-b border-obsidian-700">
-        <nav className="-mb-px flex space-x-8">
+        <nav className="-mb-px flex space-x-6 sm:space-x-8">
           <button
             onClick={() => handleTabChange('dashboard')}
-            className={`py-4 px-1 border-b-2 font-bold text-xs uppercase tracking-widest transition-colors ${activeTab === 'dashboard'
+            className={`py-3 sm:py-4 px-1 border-b-2 font-bold text-xs uppercase tracking-widest transition-colors ${activeTab === 'dashboard'
               ? 'border-electric-500 text-electric-500'
               : 'border-transparent text-industrial-500 hover:text-industrial-300 hover:border-obsidian-600'
               }`}
@@ -237,7 +242,7 @@ export function TrainerDashboard() {
           </button>
           <button
             onClick={() => handleTabChange('members')}
-            className={`py-4 px-1 border-b-2 font-bold text-xs uppercase tracking-widest transition-colors ${activeTab === 'members'
+            className={`py-3 sm:py-4 px-1 border-b-2 font-bold text-xs uppercase tracking-widest transition-colors ${activeTab === 'members'
               ? 'border-electric-500 text-electric-500'
               : 'border-transparent text-industrial-500 hover:text-industrial-300 hover:border-obsidian-600'
               }`}
@@ -254,66 +259,65 @@ export function TrainerDashboard() {
           variants={containerVariants}
           initial="hidden"
           animate="visible"
-          className="space-y-8"
+          className="space-y-5 sm:space-y-8"
         >
           {/* Quick Action Cards */}
-          {/* Quick Action Cards */}
-          <motion.div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" variants={itemVariants}>
+          <motion.div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" variants={itemVariants}>
             <button
               onClick={() => setShowAddMemberModal(true)}
-              className="bg-obsidian-800 border border-obsidian-600 hover:border-electric-500 hover:bg-obsidian-700 rounded-lg p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(0,102,255,0.1)] relative overflow-hidden"
+              className="bg-obsidian-800 border border-obsidian-600 hover:border-electric-500 hover:bg-obsidian-700 rounded-lg p-4 sm:p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(0,102,255,0.1)] relative overflow-hidden"
             >
               <div className="absolute top-0 left-0 w-full h-1 bg-industrial-600 group-hover:bg-electric-500 transition-colors" />
-              <div className="text-3xl mb-3 opacity-80 group-hover:opacity-100 transition-opacity">👤</div>
+              <div className="text-2xl sm:text-3xl mb-2 sm:mb-3 opacity-80 group-hover:opacity-100 transition-opacity">👤</div>
               <p className="font-bold text-industrial-50 uppercase tracking-widest text-[10px]">Add Member</p>
               <p className="text-[10px] text-industrial-400 mt-1 uppercase tracking-wider font-mono">Register new</p>
             </button>
 
             <button
               onClick={() => setShowPaymentModal(true)}
-              className="bg-obsidian-800 border border-obsidian-600 hover:border-green-500 hover:bg-obsidian-700 rounded-lg p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(34,197,94,0.1)] relative overflow-hidden"
+              className="bg-obsidian-800 border border-obsidian-600 hover:border-green-500 hover:bg-obsidian-700 rounded-lg p-4 sm:p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(34,197,94,0.1)] relative overflow-hidden"
             >
               <div className="absolute top-0 left-0 w-full h-1 bg-industrial-600 group-hover:bg-green-500 transition-colors" />
-              <div className="text-3xl mb-3 opacity-80 group-hover:opacity-100 transition-opacity">💳</div>
+              <div className="text-2xl sm:text-3xl mb-2 sm:mb-3 opacity-80 group-hover:opacity-100 transition-opacity">💳</div>
               <p className="font-bold text-industrial-50 uppercase tracking-widest text-[10px]">Record Fee</p>
               <p className="text-[10px] text-industrial-400 mt-1 uppercase tracking-wider font-mono">Track payments</p>
             </button>
 
             <button
               onClick={() => setShowAddLeadModal(true)}
-              className="bg-obsidian-800 border border-obsidian-600 hover:border-purple-500 hover:bg-obsidian-700 rounded-lg p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(168,85,247,0.1)] relative overflow-hidden"
+              className="bg-obsidian-800 border border-obsidian-600 hover:border-purple-500 hover:bg-obsidian-700 rounded-lg p-4 sm:p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(168,85,247,0.1)] relative overflow-hidden"
             >
               <div className="absolute top-0 left-0 w-full h-1 bg-industrial-600 group-hover:bg-purple-500 transition-colors" />
-              <div className="text-3xl mb-3 opacity-80 group-hover:opacity-100 transition-opacity">📞</div>
+              <div className="text-2xl sm:text-3xl mb-2 sm:mb-3 opacity-80 group-hover:opacity-100 transition-opacity">📞</div>
               <p className="font-bold text-industrial-50 uppercase tracking-widest text-[10px]">Add Lead</p>
               <p className="text-[10px] text-industrial-400 mt-1 uppercase tracking-wider font-mono">New prospect</p>
             </button>
 
             <button
               onClick={() => setShowAddUtilityModal(true)}
-              className="bg-obsidian-800 border border-obsidian-600 hover:border-orange-500 hover:bg-obsidian-700 rounded-lg p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(249,115,22,0.1)] relative overflow-hidden"
+              className="bg-obsidian-800 border border-obsidian-600 hover:border-orange-500 hover:bg-obsidian-700 rounded-lg p-4 sm:p-6 text-center transition-all group group-hover:shadow-[0_0_15px_rgba(249,115,22,0.1)] relative overflow-hidden"
             >
               <div className="absolute top-0 left-0 w-full h-1 bg-industrial-600 group-hover:bg-orange-500 transition-colors" />
-              <div className="text-3xl mb-3 opacity-80 group-hover:opacity-100 transition-opacity">⚙️</div>
+              <div className="text-2xl sm:text-3xl mb-2 sm:mb-3 opacity-80 group-hover:opacity-100 transition-opacity">⚙️</div>
               <p className="font-bold text-industrial-50 uppercase tracking-widest text-[10px]">Record Utility</p>
               <p className="text-[10px] text-industrial-400 mt-1 uppercase tracking-wider font-mono">Track expenses</p>
             </button>
           </motion.div>
 
           {/* Payment Status Chart */}
-          <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 mb-8 shadow-lg" variants={itemVariants}>
-            <div className="flex justify-between items-center mb-6">
+          <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 shadow-lg" variants={itemVariants}>
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-4 sm:mb-6">
               <h3 className="text-sm font-bold text-industrial-50 uppercase tracking-widest border-l-2 border-electric-500 pl-2">Payment Status</h3>
               <div className="flex gap-2">
                 <button
                   onClick={handleViewPartialMembers}
-                  className="px-4 py-2 bg-obsidian-700 text-orange-500 border border-orange-500/20 hover:border-orange-500 hover:bg-orange-500/10 rounded font-bold uppercase tracking-wider text-[10px] transition-colors"
+                  className="px-3 sm:px-4 py-1.5 sm:py-2 bg-obsidian-700 text-orange-500 border border-orange-500/20 hover:border-orange-500 hover:bg-orange-500/10 rounded font-bold uppercase tracking-wider text-[10px] transition-colors"
                 >
                   Balances
                 </button>
                 <button
                   onClick={handleViewUnpaidMembers}
-                  className="px-4 py-2 bg-obsidian-700 text-red-500 border border-red-500/20 hover:border-red-500 hover:bg-red-500/10 rounded font-bold uppercase tracking-wider text-[10px] transition-colors"
+                  className="px-3 sm:px-4 py-1.5 sm:py-2 bg-obsidian-700 text-red-500 border border-red-500/20 hover:border-red-500 hover:bg-red-500/10 rounded font-bold uppercase tracking-wider text-[10px] transition-colors"
                 >
                   Unpaid
                 </button>
@@ -323,62 +327,61 @@ export function TrainerDashboard() {
           </motion.div>
 
           {/* Analytics Cards */}
-          {/* Analytics Cards */}
-          <motion.div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" variants={itemVariants}>
-            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6 relative overflow-hidden min-w-0">
+          <motion.div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6" variants={itemVariants}>
+            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6 relative overflow-hidden min-w-0">
               <div className="absolute left-0 top-0 bottom-0 w-1 bg-electric-500" />
               <div className="flex items-center min-w-0">
-                <span className="p-3 bg-obsidian-700 border border-electric-500/30 rounded flex-shrink-0" title="PX_SEC_404">
-                  <svg className="w-5 h-5 text-electric-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <span className="p-2.5 sm:p-3 bg-obsidian-700 border border-electric-500/30 rounded flex-shrink-0" title="PX_SEC_404">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-electric-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857" />
                   </svg>
                 </span>
-                <div className="ml-4 min-w-0 flex-1">
+                <div className="ml-3 sm:ml-4 min-w-0 flex-1">
                   <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest truncate">Active Members</p>
                   <p className="text-lg sm:text-2xl font-mono font-bold text-industrial-50 truncate" title={overview.totalActiveMembers.toString()}>{overview.totalActiveMembers}</p>
                 </div>
               </div>
             </div>
 
-            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6 relative overflow-hidden min-w-0">
+            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6 relative overflow-hidden min-w-0">
               <div className="absolute left-0 top-0 bottom-0 w-1 bg-red-500" />
               <div className="flex items-center min-w-0">
-                <div className="p-3 bg-obsidian-700 border border-red-500/30 rounded flex-shrink-0">
-                  <svg className="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="p-2.5 sm:p-3 bg-obsidian-700 border border-red-500/30 rounded flex-shrink-0">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
                   </svg>
                 </div>
-                <div className="ml-4 min-w-0 flex-1">
+                <div className="ml-3 sm:ml-4 min-w-0 flex-1">
                   <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest truncate">Pending</p>
                   <p className="text-lg sm:text-2xl font-mono font-bold text-red-500 truncate" title={overview.pendingPaymentsCount.toString()}>{overview.pendingPaymentsCount}</p>
                 </div>
               </div>
             </div>
 
-            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6 relative overflow-hidden">
+            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6 relative overflow-hidden min-w-0">
               <div className="absolute left-0 top-0 bottom-0 w-1 bg-green-500" />
-              <div className="flex items-center">
-                <div className="p-3 bg-obsidian-700 border border-green-500/30 rounded">
-                  <svg className="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="flex items-center min-w-0">
+                <div className="p-2.5 sm:p-3 bg-obsidian-700 border border-green-500/30 rounded flex-shrink-0">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0z" />
                   </svg>
                 </div>
-                <div className="ml-4 min-w-0">
+                <div className="ml-3 sm:ml-4 min-w-0 flex-1">
                   <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest truncate">New Admissions</p>
                   <p className="text-lg sm:text-2xl font-mono font-bold text-green-500 truncate" title={overview.newAdmissionsMonth.toString()}>{overview.newAdmissionsMonth}</p>
                 </div>
               </div>
             </div>
 
-            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6 relative overflow-hidden min-w-0">
+            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6 relative overflow-hidden min-w-0">
               <div className="absolute left-0 top-0 bottom-0 w-1 bg-orange-500" />
               <div className="flex items-center min-w-0">
-                <div className="p-3 bg-obsidian-700 border border-orange-500/30 rounded flex-shrink-0">
-                  <svg className="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="p-2.5 sm:p-3 bg-obsidian-700 border border-orange-500/30 rounded flex-shrink-0">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                 </div>
-                <div className="ml-4 min-w-0 flex-1">
+                <div className="ml-3 sm:ml-4 min-w-0 flex-1">
                   <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest truncate">Expiring Soon</p>
                   <p className="text-lg sm:text-2xl font-mono font-bold text-orange-500 truncate" title={overview.expiringMemberships.toString()}>{overview.expiringMemberships}</p>
                 </div>
@@ -386,23 +389,23 @@ export function TrainerDashboard() {
             </div>
           </motion.div>
           {expiringMembers && expiringMembers.length > 0 && (
-            <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6" variants={itemVariants}>
-              <h3 className="text-sm font-bold text-industrial-50 uppercase tracking-widest border-l-2 border-orange-500 pl-2 mb-6">Memberships Expiring (Next 7 Days)</h3>
+            <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6" variants={itemVariants}>
+              <h3 className="text-sm font-bold text-industrial-50 uppercase tracking-widest border-l-2 border-orange-500 pl-2 mb-4 sm:mb-6">Memberships Expiring (Next 7 Days)</h3>
               <div className="overflow-x-auto border border-obsidian-700 rounded">
-                <table className="w-full text-sm">
+                <table className="w-full text-xs sm:text-sm">
                   <thead className="border-b border-obsidian-700 bg-obsidian-900">
                     <tr>
-                      <th className="text-left py-3 px-4 font-bold text-[10px] text-industrial-400 uppercase tracking-widest">Member Name</th>
-                      <th className="text-left py-3 px-4 font-bold text-[10px] text-industrial-400 uppercase tracking-widest">Phone</th>
-                      <th className="text-left py-3 px-4 font-bold text-[10px] text-industrial-400 uppercase tracking-widest">Expiry Date</th>
+                      <th className="text-left py-2.5 sm:py-3 px-3 sm:px-4 font-bold text-[10px] text-industrial-400 uppercase tracking-widest whitespace-nowrap">Member Name</th>
+                      <th className="text-left py-2.5 sm:py-3 px-3 sm:px-4 font-bold text-[10px] text-industrial-400 uppercase tracking-widest whitespace-nowrap">Phone</th>
+                      <th className="text-left py-2.5 sm:py-3 px-3 sm:px-4 font-bold text-[10px] text-industrial-400 uppercase tracking-widest whitespace-nowrap">Expiry Date</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-obsidian-700/50">
                     {expiringMembers.map((member: any) => (
                       <tr key={member.id} className="hover:bg-obsidian-700/30 transition-colors">
-                        <td className="py-3 px-4 text-industrial-50 font-bold uppercase">{member.name}</td>
-                        <td className="py-3 px-4 text-industrial-300 font-mono text-xs">{member.phone}</td>
-                        <td className="py-3 px-4 text-orange-500 font-mono font-bold text-xs">{formatDate(member.end_date)}</td>
+                        <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-industrial-50 font-bold uppercase whitespace-nowrap">{member.name}</td>
+                        <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-industrial-300 font-mono text-xs whitespace-nowrap">{member.phone}</td>
+                        <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-orange-500 font-mono font-bold text-xs whitespace-nowrap">{formatDate(member.end_date)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -413,8 +416,8 @@ export function TrainerDashboard() {
 
           {/* Leads Section Card */}
           {showAssignedLeads && (
-            <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6 border-l-4 border-l-purple-500" variants={itemVariants}>
-              <div className="flex items-center justify-between mb-6">
+            <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6 border-l-4 border-l-purple-500" variants={itemVariants}>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
                 <h3 className="text-sm font-bold text-industrial-50 uppercase tracking-widest pl-2">Your Leads</h3>
                 <div className="flex gap-2">
                   <button
@@ -428,7 +431,7 @@ export function TrainerDashboard() {
                   </button>
                   <button
                     onClick={() => setShowAddLeadModal(true)}
-                    className="px-4 py-2 bg-purple-600 text-white rounded text-[10px] font-bold uppercase tracking-widest hover:bg-purple-500 transition-colors shadow-[0_0_10px_rgba(147,51,234,0.3)]"
+                    className="px-3 sm:px-4 py-2 bg-purple-600 text-white rounded text-[10px] font-bold uppercase tracking-widest hover:bg-purple-500 transition-colors shadow-[0_0_10px_rgba(147,51,234,0.3)]"
                   >
                     ADD LEAD
                   </button>
@@ -444,8 +447,8 @@ export function TrainerDashboard() {
 
               <AnimatePresence mode="wait">
                 {leadsLoading && (
-                  <div className="flex justify-center items-center min-h-[200px]">
-                    <LottieLoader size={130} key="leads-loader" />
+                  <div className="flex justify-center items-center min-h-[160px]">
+                    <LottieLoader size={80} key="leads-loader" />
                   </div>
                 )}
               </AnimatePresence>
@@ -521,19 +524,19 @@ export function TrainerDashboard() {
           )}
 
           {/* Utilities Section Card */}
-          <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-6 border-l-4 border-l-orange-500" variants={itemVariants}>
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="text-sm font-bold text-industrial-50 uppercase tracking-widest pl-2">Utilities & Expenses</h3>
+          <motion.div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg p-4 sm:p-6 border-l-4 border-l-orange-500" variants={itemVariants}>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
+              <h3 className="text-sm font-bold text-industrial-50 uppercase tracking-widest pl-2">Utilities &amp; Expenses</h3>
               <button
                 onClick={() => setShowAddUtilityModal(true)}
-                className="px-4 py-2 bg-orange-600 text-white rounded text-[10px] font-bold uppercase tracking-widest hover:bg-orange-500 transition-colors shadow-[0_0_10px_rgba(249,115,22,0.3)]"
+                className="px-3 sm:px-4 py-2 bg-orange-600 text-white rounded text-[10px] font-bold uppercase tracking-widest hover:bg-orange-500 transition-colors shadow-[0_0_10px_rgba(249,115,22,0.3)]"
               >
                 RECORD UTILITY
               </button>
             </div>
             {expensesLoading ? (
-              <div className="flex justify-center items-center min-h-[200px]">
-                <LottieLoader size={130} />
+              <div className="flex justify-center items-center min-h-[160px]">
+                <LottieLoader size={80} />
               </div>
             ) : expenses && expenses.length > 0 ? (
               <div className="overflow-x-auto border border-obsidian-700 rounded">

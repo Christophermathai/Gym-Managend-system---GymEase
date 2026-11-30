@@ -1,11 +1,15 @@
 'use client';
 
+import { Loader2 } from 'lucide-react';
+
 interface ConfirmDialogProps {
     isOpen: boolean;
     title: string;
     message: string;
     confirmLabel?: string;
     cancelLabel?: string;
+    loadingLabel?: string;
+    loading?: boolean;
     variant?: 'danger' | 'warning' | 'info';
     onConfirm: () => void;
     onCancel: () => void;
@@ -17,6 +21,8 @@ export function ConfirmDialog({
     message,
     confirmLabel = 'CONFIRM',
     cancelLabel = 'CANCEL',
+    loadingLabel = 'PROCESSING...',
+    loading = false,
     variant = 'danger',
     onConfirm,
     onCancel,
@@ -63,16 +69,27 @@ export function ConfirmDialog({
                 <p className="text-industrial-400 text-sm mb-8 leading-relaxed">{message}</p>
                 <div className="grid grid-cols-2 gap-3">
                     <button
+                        type="button"
                         onClick={onCancel}
-                        className="px-4 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded text-xs font-bold uppercase tracking-widest hover:text-industrial-50 transition-colors"
+                        disabled={loading}
+                        className="px-4 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded text-xs font-bold uppercase tracking-widest hover:text-industrial-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {cancelLabel}
                     </button>
                     <button
+                        type="button"
                         onClick={onConfirm}
-                        className={`px-4 py-2.5 text-white rounded text-xs font-bold uppercase tracking-widest transition-shadow shadow-lg ${confirmColors[variant]}`}
+                        disabled={loading}
+                        className={`px-4 py-2.5 text-white rounded text-xs font-bold uppercase tracking-widest transition-shadow shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed ${confirmColors[variant]}`}
                     >
-                        {confirmLabel}
+                        {loading ? (
+                            <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                {loadingLabel}
+                            </>
+                        ) : (
+                            confirmLabel
+                        )}
                     </button>
                 </div>
             </div>

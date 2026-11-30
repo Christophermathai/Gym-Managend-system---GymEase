@@ -67,8 +67,8 @@ export function AddMemberModal({ isOpen, onClose, onSuccess }: AddMemberModalPro
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-      <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6 w-full max-w-md max-h-[75vh] overflow-y-auto shadow-2xl">
+    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-4 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-2xl">
         <h3 className="text-xl font-bold mb-6 text-industrial-50 border-b border-obsidian-700 pb-2 uppercase tracking-wide">Add New Member</h3>
 
         <div className="space-y-4">

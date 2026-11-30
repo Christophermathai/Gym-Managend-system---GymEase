@@ -3,56 +3,77 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
-import { AlertTriangle, Zap, Copy, Check, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ShieldAlert, Zap, Copy, Check, RefreshCw, X } from 'lucide-react';
+import {
+  MESSAGE_BACKEND_URL,
+  ParsedBackendError,
+  parseBackendResponse,
+  parseBackendNetworkError,
+} from '@/app/lib/messageBackend';
 
 interface LowBalanceModalProps {
   gymId?: string;
   apiKey: string;
   onClose: () => void;
   onBalanceSynced: (newCredits: number) => void;
+  onInvalidApiKey?: (error: ParsedBackendError) => void;
   initialCredits?: number;
   mode?: 'exhausted' | 'topup';
 }
-
-const BACKEND_URL = process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL || 'https://gymease-backend.vercel.app';
 
 export function LowBalanceModal({
   apiKey,
   onClose,
   onBalanceSynced,
+  onInvalidApiKey,
   initialCredits = 0,
   mode = 'exhausted',
 }: LowBalanceModalProps) {
   const { token } = useAuth();
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [loadingQR, setLoadingQR] = useState(true);
-  const [qrError, setQrError] = useState(false);
+  const [qrError, setQrError] = useState<ParsedBackendError | null>(null);
   const [rechargeUrl, setRechargeUrl] = useState('');
   const [manualSyncing, setManualSyncing] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const baselineCreditsRef = useRef(initialCredits);
   baselineCreditsRef.current = initialCredits;
+  const isInvalidKey = qrError?.kind === 'INVALID_API_KEY';
 
   const generateQR = async () => {
     setLoadingQR(true);
-    setQrError(false);
+    setQrError(null);
     setQrDataUrl(null);
+    setRechargeUrl('');
     try {
-      const res = await fetch(`${BACKEND_URL}/api/recharge/get-token`, {
+      const res = await fetch(`${MESSAGE_BACKEND_URL}/api/recharge/get-token`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${apiKey.trim()}`,
         },
       });
 
-      const data = await res.json();
-      if (!data.success || !data.token) {
-        throw new Error(data.message || 'Failed to acquire recharge token');
+      const result = await parseBackendResponse<{ success?: boolean; token?: string }>(res);
+      if (!result.ok || !result.data?.token) {
+        const errObj: ParsedBackendError = result.error || {
+          kind: 'UNKNOWN',
+          title: 'Could Not Generate Recharge QR',
+          message: 'Failed to acquire a recharge token from the messaging server. Please try again.',
+        };
+        setQrError(errObj);
+        if (errObj.kind === 'INVALID_API_KEY') {
+          onInvalidApiKey?.(errObj);
+        }
+        toast.error(errObj.title, {
+          description: errObj.message,
+          duration: 8000,
+        });
+        return;
       }
 
-      const url = `${BACKEND_URL}/recharge?token=${data.token}`;
+      const url = `${MESSAGE_BACKEND_URL}/recharge?token=${result.data.token}`;
       setRechargeUrl(url);
 
       const QRCode = (await import('qrcode')).default;
@@ -64,8 +85,12 @@ export function LowBalanceModal({
       setQrDataUrl(dataUrl);
     } catch (err) {
       console.error('QR generation error:', err);
-      setQrError(true);
-      toast.error('Could not generate recharge QR. Check your API key or connection.');
+      const netErr = parseBackendNetworkError(err);
+      setQrError(netErr);
+      toast.error(netErr.title, {
+        description: netErr.message,
+        duration: 7000,
+      });
     } finally {
       setLoadingQR(false);
     }
@@ -75,19 +100,30 @@ export function LowBalanceModal({
     generateQR();
   }, [apiKey]);
 
-  // Hands-free auto-polling: checks balance every 4 seconds while modal is open
+  // Hands-free auto-polling: checks balance every 4 seconds while modal is open (paused if API key is invalid)
   useEffect(() => {
+    if (isInvalidKey) return;
+
     let isMounted = true;
     const abortController = new AbortController();
 
     const checkBalance = async () => {
-      if (!apiKey) return;
+      if (!apiKey.trim()) return;
       try {
-        const res = await fetch(`${BACKEND_URL}/api/messages/balance`, {
-          headers: { Authorization: `Bearer ${apiKey}` },
+        const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/balance`, {
+          headers: { Authorization: `Bearer ${apiKey.trim()}` },
           signal: abortController.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            const parsed = await parseBackendResponse(res);
+            if (isMounted && parsed.error) {
+              setQrError(parsed.error);
+              onInvalidApiKey?.(parsed.error);
+            }
+          }
+          return;
+        }
 
         const data = await res.json();
         if (!isMounted) return;
@@ -132,7 +168,7 @@ export function LowBalanceModal({
       abortController.abort();
       clearInterval(intervalId);
     };
-  }, [apiKey, token, mode, onBalanceSynced, onClose]);
+  }, [apiKey, token, mode, isInvalidKey, onBalanceSynced, onInvalidApiKey, onClose]);
 
   const handleCopyLink = async () => {
     if (!rechargeUrl) return;
@@ -149,37 +185,54 @@ export function LowBalanceModal({
   const handleSyncBalance = async () => {
     setManualSyncing(true);
     try {
-      const res = await fetch(`${BACKEND_URL}/api/messages/balance`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
+      const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/balance`, {
+        headers: { Authorization: `Bearer ${apiKey.trim()}` },
       });
-      const data = await res.json();
-      if (data.success && typeof data.availableCredits === 'number') {
+      const result = await parseBackendResponse<{ success?: boolean; availableCredits?: number }>(res);
+      if (result.ok && result.data && typeof result.data.availableCredits === 'number') {
+        const availableCredits = result.data.availableCredits;
         const baseline = baselineCreditsRef.current;
-        if (data.availableCredits > baseline || (baseline === 0 && data.availableCredits > 0)) {
+        if (availableCredits > baseline || (baseline === 0 && availableCredits > 0)) {
           await fetch('/api/settings', {
             method: 'PUT',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ available_credits: data.availableCredits }),
+            body: JSON.stringify({ available_credits: availableCredits }),
           });
 
           toast.success(
             mode === 'topup'
-              ? `Account topped up! ${data.availableCredits} credits now available.`
-              : `${data.availableCredits} credits loaded! You can now send messages.`
+              ? `Account topped up! ${availableCredits} credits now available.`
+              : `${availableCredits} credits loaded! You can now send messages.`
           );
-          onBalanceSynced(data.availableCredits);
+          onBalanceSynced(availableCredits);
           onClose();
         } else {
-          toast.info(`Current balance is ${data.availableCredits} credits. Complete recharge if you just paid.`);
+          toast.info(`Current balance is ${availableCredits} credits. Complete recharge if you just paid.`);
         }
       } else {
-        toast.error(data.message || 'Balance check failed. Please try again.');
+        const errObj = result.error || {
+          kind: 'UNKNOWN' as const,
+          title: 'Balance Check Failed',
+          message: 'Unable to check your credit balance right now. Please try again.',
+        };
+        if (errObj.kind === 'INVALID_API_KEY') {
+          setQrError(errObj);
+          onInvalidApiKey?.(errObj);
+        }
+        toast.error(errObj.title, {
+          description: errObj.message,
+          duration: 8000,
+        });
       }
-    } catch {
-      toast.error('Could not reach the message backend. Check your internet connection.');
+    } catch (err) {
+      const netErr = parseBackendNetworkError(err);
+      toast.error(netErr.title, {
+        description: netErr.message,
+        duration: 7000,
+      });
     } finally {
       setManualSyncing(false);
     }
@@ -228,16 +281,35 @@ export function LowBalanceModal({
               <span className="text-xs text-industrial-400 font-mono">Generating secure QR...</span>
             </div>
           ) : qrError ? (
-            <div className="w-48 h-48 bg-obsidian-900 border border-red-500/30 rounded flex flex-col items-center justify-center p-4 text-center gap-3">
-              <AlertTriangle className="w-8 h-8 text-red-400" />
-              <span className="text-xs text-industrial-300">Unable to generate QR link</span>
+            <div
+              role="alert"
+              className="w-full bg-red-500/10 border border-red-500/40 rounded-lg p-5 text-center flex flex-col items-center justify-center gap-3"
+            >
+              {isInvalidKey ? (
+                <ShieldAlert className="w-8 h-8 text-red-500" />
+              ) : (
+                <AlertTriangle className="w-8 h-8 text-red-500" />
+              )}
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-bold text-red-500 uppercase tracking-wider">
+                  {qrError.title}
+                </h3>
+                <p className="text-xs text-industrial-200 leading-relaxed">
+                  {qrError.message}
+                </p>
+                {qrError.detail && qrError.detail !== qrError.message && (
+                  <p className="text-[11px] font-mono text-industrial-400 break-words pt-1">
+                    Server response: {qrError.detail}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={generateQR}
-                className="px-3 py-1.5 bg-obsidian-700 hover:bg-obsidian-600 border border-obsidian-600 hover:border-electric-500 text-white rounded text-xs font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5"
+                className="mt-1 px-3.5 py-1.5 bg-obsidian-700 hover:bg-obsidian-600 border border-obsidian-600 hover:border-electric-500 text-industrial-50 rounded text-xs font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Retry QR
+                Retry
               </button>
             </div>
           ) : qrDataUrl ? (
@@ -248,56 +320,62 @@ export function LowBalanceModal({
           ) : null}
 
           {/* Auto-syncing pulse indicator */}
-          <div className="flex items-center justify-center gap-2 text-[11px] text-industrial-400 mt-3 font-mono">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-electric-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-electric-500"></span>
-            </span>
-            Auto-sync active: polling balance every 4s
-          </div>
+          {!qrError && (
+            <div className="flex items-center justify-center gap-2 text-[11px] text-industrial-400 mt-3 font-mono">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-electric-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-electric-500"></span>
+              </span>
+              Auto-sync active: polling balance every 4s
+            </div>
+          )}
         </div>
 
         {/* Recharge Link Display & Copy Button */}
-        <div className="mt-3 p-2 bg-obsidian-900 border border-obsidian-700 rounded flex items-center justify-between gap-2 text-left">
-          <div className="truncate text-[11px] font-mono text-industrial-300 select-all flex-1">
-            {rechargeUrl || (loadingQR ? 'Generating link…' : 'Link unavailable')}
+        {!qrError && (
+          <div className="mt-3 p-2 bg-obsidian-900 border border-obsidian-700 rounded flex items-center justify-between gap-2 text-left">
+            <div className="truncate text-[11px] font-mono text-industrial-300 select-all flex-1">
+              {rechargeUrl || (loadingQR ? 'Generating link…' : 'Link unavailable')}
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              disabled={!rechargeUrl}
+              className="shrink-0 px-2.5 py-1 bg-obsidian-800 border border-obsidian-600 hover:border-electric-500 text-industrial-200 hover:text-industrial-50 rounded text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-40"
+              title="Copy Link"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            disabled={!rechargeUrl}
-            className="shrink-0 px-2.5 py-1 bg-obsidian-800 border border-obsidian-600 hover:border-electric-500 text-industrial-200 hover:text-white rounded text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-40"
-            title="Copy Link"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? 'Copied' : 'Copy'}
-          </button>
-        </div>
+        )}
 
         {/* Actions */}
-        <div className="mt-6 grid grid-cols-2 gap-3">
+        <div className={`mt-6 grid gap-3 ${isInvalidKey ? 'grid-cols-1' : 'grid-cols-2'}`}>
           <button
             type="button"
             onClick={onClose}
             className="px-4 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded text-xs font-bold uppercase tracking-wider hover:text-industrial-50 hover:bg-obsidian-600 transition-colors"
           >
-            Cancel
+            {isInvalidKey ? 'Close' : 'Cancel'}
           </button>
-          <button
-            type="button"
-            onClick={handleSyncBalance}
-            disabled={manualSyncing}
-            className="px-4 py-2.5 bg-electric-500 text-white rounded text-xs font-bold uppercase tracking-wider hover:bg-electric-600 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_12px_rgba(0,102,255,0.25)]"
-          >
-            {manualSyncing ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                Syncing…
-              </>
-            ) : (
-              'Check Now'
-            )}
-          </button>
+          {!isInvalidKey && (
+            <button
+              type="button"
+              onClick={handleSyncBalance}
+              disabled={manualSyncing}
+              className="px-4 py-2.5 bg-electric-500 text-white rounded text-xs font-bold uppercase tracking-wider hover:bg-electric-600 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_12px_rgba(0,102,255,0.25)]"
+            >
+              {manualSyncing ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  Syncing…
+                </>
+              ) : (
+                'Check Now'
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

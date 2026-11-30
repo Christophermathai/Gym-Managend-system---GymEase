@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/app/lib/utils';
 import LottieLoader from './LottieLoader';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PasswordInput } from './ui/PasswordInput';
+import { Loader2 } from 'lucide-react';
 
 interface Staff {
   id: string;
@@ -26,6 +28,9 @@ export function StaffManagement() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [formData, setFormData] = useState<Partial<Staff>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const submittingRef = useRef(false);
 
   // ── Trainer credential modal state ─────────────────────────────────────────
   const [resetTarget, setResetTarget] = useState<Staff | null>(null);
@@ -101,6 +106,8 @@ export function StaffManagement() {
   };
 
   const handleSave = async () => {
+    if (submittingRef.current) return;
+
     // Validate required fields
     if (!formData.name || !formData.role || !formData.phone || formData.salary === undefined || !formData.joining_date) {
       toast.error('Please fill all required fields');
@@ -119,6 +126,8 @@ export function StaffManagement() {
       }
     }
 
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const url = editingId ? `/api/staff/${editingId}` : '/api/staff';
       const method = editingId ? 'PUT' : 'POST';
@@ -149,6 +158,9 @@ export function StaffManagement() {
       }
     } catch (error) {
       toast.error(`Error ${editingId ? 'updating' : 'adding'} staff`);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -159,8 +171,9 @@ export function StaffManagement() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteId) return;
+    if (!deleteId || deleting) return;
 
+    setDeleting(true);
     try {
       const response = await fetch(`/api/staff/${deleteId}`, {
         method: 'DELETE',
@@ -170,18 +183,18 @@ export function StaffManagement() {
       if (response.ok) {
         toast.success('Staff removed');
         fetchStaff();
-        setTimeout(() => window.location.reload(), 500);
       }
     } catch (error) {
       toast.error('Error removing staff');
     } finally {
+      setDeleting(false);
       setDeleteId(null);
     }
   };
 
   if (loading) return (
-    <div className="p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg flex items-center justify-center min-h-[400px]">
-      <LottieLoader size={130} />
+    <div className="flex justify-center items-center min-h-[260px] sm:min-h-[340px]">
+      <LottieLoader size={96} />
     </div>
   );
 
@@ -190,16 +203,16 @@ export function StaffManagement() {
   const isCurrentlyInactive = staffToDelete ? !staffToDelete.is_active : false;
 
   return (
-    <div className="p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg">
-      <div className="flex justify-between items-center mb-6 border-b border-obsidian-700 pb-4">
-        <h2 className="text-2xl font-bold text-industrial-50 font-sans tracking-tight">Staff</h2>
+    <div className="p-4 sm:p-6 bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-lg">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-5 sm:mb-6 border-b border-obsidian-700 pb-4">
+        <h2 className="text-xl sm:text-2xl font-bold text-industrial-50 font-sans tracking-tight">Staff</h2>
         <button
           onClick={() => {
             setFormData({});
             setEditingId(null);
             setShowAddModal(true);
           }}
-          className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 transition-colors flex items-center gap-2 text-sm font-medium"
+          className="px-3.5 sm:px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 transition-colors flex items-center gap-2 text-xs sm:text-sm font-medium"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
           Add Staff
@@ -207,13 +220,72 @@ export function StaffManagement() {
       </div>
 
       {/* Summary */}
-      <div className="mb-6 p-4 bg-obsidian-900/50 border border-obsidian-600 rounded flex justify-between items-center max-w-sm">
-        <span className="text-sm font-bold text-industrial-400 uppercase tracking-widest">Total Monthly Salaries</span>
-        <span className="text-xl font-bold text-electric-500 font-mono">{formatCurrency(totalSalaries)}</span>
+      <div className="mb-5 sm:mb-6 p-3.5 sm:p-4 bg-obsidian-900/50 border border-obsidian-600 rounded flex justify-between items-center gap-2 w-full sm:max-w-sm">
+        <span className="text-xs sm:text-sm font-bold text-industrial-400 uppercase tracking-widest">Total Monthly Salaries</span>
+        <span className="text-lg sm:text-xl font-bold text-electric-500 font-mono shrink-0">{formatCurrency(totalSalaries)}</span>
       </div>
 
-      {/* Staff Table */}
-      <div className="overflow-x-auto border border-obsidian-600 rounded">
+      {/* Mobile Staff Cards */}
+      <div className="md:hidden space-y-3">
+        {staff.length > 0 ? (
+          staff.map((s) => (
+            <div key={s.id} className="p-4 bg-obsidian-900 border border-obsidian-700 rounded-lg space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-industrial-50 break-words">{s.name}</p>
+                  <p className="font-mono text-xs text-industrial-300 mt-0.5">{s.phone}</p>
+                  {s.email && <p className="text-xs text-industrial-400 truncate">{s.email}</p>}
+                </div>
+                <span className="font-mono font-bold text-industrial-50 text-base shrink-0">{formatCurrency(s.salary)}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 bg-obsidian-700 border border-obsidian-600 text-industrial-300 text-[10px] font-bold uppercase tracking-wider rounded-[2px]">
+                  {s.role}
+                </span>
+                <span className={`px-2 py-0.5 border text-[10px] font-bold uppercase tracking-wider rounded-[2px] ${s.is_active ? 'bg-green-500/10 border-green-500/30 text-green-500' : 'bg-red-500/10 border-red-500/30 text-red-500'}`}>
+                  {s.is_active ? 'Active' : 'Inactive'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-obsidian-800">
+                {s.role === 'trainer' && s.email && (
+                  <button
+                    onClick={() => { setResetTarget(s); setResetTab('reset'); }}
+                    className="px-3 py-1.5 bg-steelgold-500/10 text-steelgold-400 border border-steelgold-500/30 rounded text-xs font-bold tracking-wider uppercase flex items-center gap-1"
+                  >
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
+                    PWD
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setFormData(s);
+                    setEditingId(s.id);
+                    setShowAddModal(true);
+                  }}
+                  className="px-3 py-1.5 bg-steelgold-500/10 text-steelgold-500 border border-steelgold-500/30 rounded text-xs font-bold tracking-wider uppercase"
+                >
+                  EDIT
+                </button>
+                <button
+                  onClick={() => handleDelete(s.id)}
+                  className="px-3 py-1.5 bg-red-500/10 text-red-500 border border-red-500/30 rounded text-xs font-bold tracking-wider uppercase"
+                >
+                  DEL
+                </button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="p-8 text-center text-industrial-400 font-mono text-xs border border-obsidian-700 border-dashed rounded">
+            [ NO STAFF FOUND IN DATABASE ]
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Staff Table */}
+      <div className="hidden md:block overflow-x-auto border border-obsidian-600 rounded">
         <table className="w-full text-sm text-left">
           <thead className="bg-obsidian-900 border-b border-obsidian-600">
             <tr>
@@ -246,7 +318,7 @@ export function StaffManagement() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end opacity-0 group-hover:opacity-100 transition-opacity gap-2">
+                    <div className="flex justify-end opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity gap-2">
                       {s.role === 'trainer' && s.email && (
                         <button
                           onClick={() => { setResetTarget(s); setResetTab('reset'); }}
@@ -290,8 +362,8 @@ export function StaffManagement() {
 
       {/* Add Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-          <div className="bg-obsidian-800 border border-obsidian-600 rounded shadow-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-2xl p-4 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
             <h3 className="text-xl font-bold mb-6 text-industrial-50 border-b border-obsidian-700 pb-2">
               {editingId ? 'Edit Staff Member' : 'Add Staff Member'}
             </h3>
@@ -349,8 +421,7 @@ export function StaffManagement() {
               {formData.role === 'trainer' && !editingId && (
                 <div>
                   <label className="block text-xs font-bold text-industrial-400 uppercase mb-1 border-l-2 border-electric-500 pl-2">Password *</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     value={formData.password || ''}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     className="w-full px-3 py-2 bg-obsidian-900 border border-obsidian-600 rounded text-industrial-50 focus:border-electric-500 focus:outline-none font-mono"
@@ -361,7 +432,7 @@ export function StaffManagement() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-industrial-400 uppercase mb-1 border-l-2 border-electric-500 pl-2">Monthly Salary *</label>
                   <input
@@ -405,20 +476,31 @@ export function StaffManagement() {
 
             <div className="mt-8 pt-4 border-t border-obsidian-700 flex justify-end space-x-3">
               <button
+                type="button"
+                disabled={submitting}
                 onClick={() => {
                   setShowAddModal(false);
                   setFormData({});
                   setEditingId(null);
                 }}
-                className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors"
+                className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 CANCEL
               </button>
               <button
+                type="button"
                 onClick={handleSave}
-                className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors"
+                disabled={submitting}
+                className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {editingId ? 'SAVE CHANGES' : 'ADD STAFF'}
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {editingId ? 'SAVING...' : 'ADDING STAFF...'}
+                  </>
+                ) : (
+                  editingId ? 'SAVE CHANGES' : 'ADD STAFF'
+                )}
               </button>
             </div>
           </div>
@@ -427,8 +509,8 @@ export function StaffManagement() {
 
       {/* ── Trainer Credential Modal ──────────────────────────────────────── */}
       {resetTarget && (
-        <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-          <div className="bg-obsidian-800 border border-obsidian-600 rounded shadow-2xl p-6 w-full max-w-md">
+        <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-2xl p-4 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
 
             {/* Header */}
             <div className="flex items-start justify-between mb-6 border-b border-obsidian-700 pb-4">
@@ -475,8 +557,7 @@ export function StaffManagement() {
                 <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1 border-l-2 border-electric-500 pl-2">
                   Your Admin Password *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={adminPassword}
                   onChange={(e) => setAdminPassword(e.target.value)}
                   autoComplete="new-password"
@@ -493,8 +574,7 @@ export function StaffManagement() {
                     <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1 border-l-2 border-green-500 pl-2">
                       New Password for Trainer *
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       autoComplete="new-password"
@@ -507,8 +587,7 @@ export function StaffManagement() {
                     <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1 border-l-2 border-green-500 pl-2">
                       Confirm New Password *
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       autoComplete="new-password"
@@ -577,9 +656,11 @@ export function StaffManagement() {
             : "This active staff member will be deactivated and marked as inactive. They will remain in the system records."
         }
         confirmLabel={isCurrentlyInactive ? "PERMANENTLY DELETE" : "DEACTIVATE"}
+        loadingLabel={isCurrentlyInactive ? "DELETING..." : "DEACTIVATING..."}
+        loading={deleting}
         variant="danger"
         onConfirm={confirmDelete}
-        onCancel={() => setDeleteId(null)}
+        onCancel={() => { if (!deleting) setDeleteId(null); }}
       />
     </div>
   );

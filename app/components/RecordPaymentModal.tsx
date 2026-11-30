@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
 import { X } from 'lucide-react';
+import { fetchCachedFeePlans, fetchCachedSettings } from '@/app/lib/clientCache';
 
 interface RecordPaymentModalProps {
   isOpen: boolean;
@@ -77,16 +78,11 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
 
   const fetchSettings = async () => {
     try {
-      const response = await fetch('/api/settings', {
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.show_transaction_id !== undefined) {
-          setShowTransactionIdSetting(data.show_transaction_id !== 0);
-        }
+      const data = await fetchCachedSettings(token || '');
+      if (data && data.show_transaction_id !== undefined) {
+        setShowTransactionIdSetting(data.show_transaction_id !== 0);
       }
-    } catch (error) {
+    } catch {
       // fallback default to true
     }
   };
@@ -111,13 +107,8 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
   const fetchFeePlans = async () => {
     try {
       setLoadingPlans(true);
-      const response = await fetch('/api/fee-plans', {
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setFeePlans(Array.isArray(data) ? data : data.plans || []);
-      }
+      const plans = await fetchCachedFeePlans(token || '');
+      setFeePlans(plans);
     } catch (error) {
       toast.error('Failed to load fee plans');
     } finally {
@@ -382,11 +373,11 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
   const isPartial = amountDueNum > 0 && amountPaidNum < amountDueNum && amountPaidNum > 0;
 
   return (
-    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm">
-      <div className="bg-obsidian-800 border border-obsidian-600 rounded-xl shadow-2xl p-6 w-full max-w-[56rem] max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-obsidian-800 border border-obsidian-600 rounded-xl shadow-2xl p-4 sm:p-6 w-full max-w-[56rem] max-h-[92dvh] overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6 pb-4 border-b border-obsidian-700">
-          <h3 className="text-xl font-bold text-industrial-50 uppercase tracking-tight">Record Payment</h3>
+        <div className="flex items-center justify-between mb-4 sm:mb-6 pb-3 sm:pb-4 border-b border-obsidian-700">
+          <h3 className="text-lg sm:text-xl font-bold text-industrial-50 uppercase tracking-tight">Record Payment</h3>
           <button
             onClick={handleClose}
             className="p-2 hover:bg-obsidian-700 rounded-lg transition-colors group"
@@ -478,7 +469,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
               if (formData.settlePaymentId === activePartial.id) return null;
 
               return (
-                <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-lg flex items-center justify-between">
+                <div className="bg-red-500/10 border border-red-500/30 p-3.5 rounded-lg flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] font-bold text-red-500 uppercase tracking-widest flex items-center gap-1.5">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"></path></svg>
@@ -529,7 +520,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
             {/* Target Membership Month */}
             {formData.paymentType === 'membership' && (
               <div className="bg-obsidian-900 border border-obsidian-700/80 p-4 rounded-lg space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-[10px] font-bold text-industrial-300 uppercase tracking-wider">
                     Target Membership Month *
                   </label>
@@ -674,7 +665,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1">Total Due (₹) *</label>
                   <input
@@ -742,7 +733,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
             )}
 
             {/* Receipt No & Notes */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Receipt No</label>
                 <input
@@ -768,7 +759,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
         </div>
 
         {/* Footer */}
-        <div className="mt-8 pt-4 border-t border-obsidian-700 flex justify-end gap-3">
+        <div className="mt-6 sm:mt-8 pt-4 border-t border-obsidian-700 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3">
           <button
             onClick={handleClose}
             disabled={loading}

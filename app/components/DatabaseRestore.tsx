@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Cloud, CheckCircle2 } from 'lucide-react';
 
 interface Backup {
     name: string;
@@ -14,9 +15,21 @@ interface Backup {
 export function DatabaseRestore() {
     const { token } = useAuth();
     const [backups, setBackups] = useState<Backup[]>([]);
+    const [managedByNeon, setManagedByNeon] = useState(false);
     const [loading, setLoading] = useState(false);
     const [restoring, setRestoring] = useState(false);
     const [restoreFilename, setRestoreFilename] = useState<string | null>(null);
+
+    useEffect(() => {
+        fetch('/api/database/config')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (data?.provider === 'neon') {
+                    setManagedByNeon(true);
+                }
+            })
+            .catch(() => {});
+    }, []);
 
     const fetchBackups = async () => {
         try {
@@ -25,6 +38,11 @@ export function DatabaseRestore() {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await response.json();
+            if (data.managedBy === 'neon') {
+                setManagedByNeon(true);
+                setBackups([]);
+                return;
+            }
             setBackups(data.backups || []);
         } catch (error) {
             console.error('Error fetching backups:', error);
@@ -66,6 +84,30 @@ export function DatabaseRestore() {
             setRestoring(false);
         }
     };
+
+    if (managedByNeon) {
+        return (
+            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6">
+                <div className="bg-electric-500/10 border border-electric-500/30 rounded-lg p-5 flex items-start gap-3.5">
+                    <Cloud className="w-6 h-6 text-electric-500 shrink-0 mt-0.5" />
+                    <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                            <h3 className="font-bold text-industrial-50 uppercase tracking-widest text-sm">
+                                Backups Managed by Neon
+                            </h3>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-green-500/15 border border-green-500/30 text-green-500 text-[10px] font-bold uppercase tracking-wider">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Active
+                            </span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-industrial-300 leading-relaxed">
+                            Your gym is connected to <strong>Neon PostgreSQL</strong>. Local SQLite file backups and desktop restore snapshots are disabled in this mode because Neon handles durable cloud storage, instant branching, and point-in-time recovery automatically in the Neon Console.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-6">

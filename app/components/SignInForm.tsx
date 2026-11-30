@@ -3,6 +3,7 @@
 import { useAuth } from './AuthContext';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { PasswordInput } from './ui/PasswordInput';
 
 export function SignInForm() {
   const { signIn } = useAuth();
@@ -43,9 +44,8 @@ export function SignInForm() {
           placeholder="Email"
           required
         />
-        <input
+        <PasswordInput
           className="auth-input-field"
-          type="password"
           name="password"
           placeholder="Password"
           required

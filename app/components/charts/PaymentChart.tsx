@@ -29,18 +29,18 @@ export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: Payme
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.5 }}
-            className="w-full flex flex-col md:flex-row items-center gap-6"
+            className="w-full flex flex-col md:flex-row items-center gap-4 sm:gap-6"
         >
-            <div className="w-full md:w-1/2">
-                <ResponsiveContainer width="100%" height={300}>
-                    <PieChart margin={{ top: 20, right: 0, left: 0, bottom: 0 }}>
+            <div className="w-full md:w-1/2 h-[230px] sm:h-[280px]">
+                <ResponsiveContainer width="100%" height="100%">
+                    <PieChart margin={{ top: 12, right: 0, left: 0, bottom: 0 }}>
                         <Pie
                             data={data}
                             cx="50%"
                             cy="50%"
                             labelLine={false}
                             label={false}
-                            outerRadius={80}
+                            outerRadius="72%"
                             fill="#8884d8"
                             dataKey="value"
                             animationBegin={0}
@@ -51,18 +51,25 @@ export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: Payme
                             ))}
                         </Pie>
                         <Tooltip
-                            contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '12px', fontFamily: 'monospace' }}
-                            itemStyle={{ color: '#f8fafc' }}
+                            contentStyle={{
+                                backgroundColor: 'rgb(var(--color-obsidian-800))',
+                                border: '1px solid rgb(var(--color-obsidian-600))',
+                                borderRadius: '4px',
+                                color: 'rgb(var(--color-industrial-50))',
+                                fontSize: '12px',
+                                fontFamily: 'monospace',
+                            }}
+                            itemStyle={{ color: 'rgb(var(--color-industrial-50))' }}
                         />
                         <Legend
                             verticalAlign="top"
                             align="center"
                             iconType="circle"
                             content={({ payload }) => (
-                                <div className="flex justify-center gap-4 mb-4">
+                                <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 mb-2">
                                     {payload?.map((entry: any, index: number) => (
                                         <div key={`legend-${index}`} className="flex items-center gap-1.5">
-                                            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
+                                            <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
                                             <span className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest font-mono">
                                                 {entry.value}
                                             </span>
@@ -75,7 +82,7 @@ export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: Payme
                 </ResponsiveContainer>
             </div>
 
-            <div className="w-full md:w-1/2 space-y-4">
+            <div className="w-full md:w-1/2 space-y-3 sm:space-y-4">
                 <div className="bg-obsidian-900 border border-obsidian-700/50 border-l-4 border-l-green-500 rounded p-4">
                     <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest">Paid</span>

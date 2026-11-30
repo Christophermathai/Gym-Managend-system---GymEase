@@ -2,11 +2,93 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+html.dark {
+  --base-font-size: 14px;
+  color-scheme: dark;
+
+  --color-obsidian-950: 5 5 7;
+  --color-obsidian-900: 9 9 11;
+  --color-obsidian-850: 16 16 19;
+  --color-obsidian-800: 23 23 23;
+  --color-obsidian-750: 31 31 35;
+  --color-obsidian-700: 38 38 38;
+  --color-obsidian-650: 52 52 56;
+  --color-obsidian-600: 64 64 64;
+  --color-obsidian-500: 82 82 91;
+  --color-obsidian-400: 113 113 122;
+
+  --color-industrial-50: 250 250 250;
+  --color-industrial-100: 244 244 245;
+  --color-industrial-200: 228 228 231;
+  --color-industrial-250: 220 220 224;
+  --color-industrial-300: 212 212 216;
+  --color-industrial-400: 161 161 170;
+  --color-industrial-450: 135 135 144;
+  --color-industrial-500: 113 113 122;
+  --color-industrial-600: 82 82 91;
+
+  --color-electric-400: 59 130 246;
+  --color-electric-500: 0 102 255;
+  --color-electric-600: 0 82 204;
+
+  --color-steelgold-400: 217 185 95;
+  --color-steelgold-500: 201 168 76;
+  --color-steelgold-600: 166 139 62;
+}
+
+html.light {
+  color-scheme: light;
+
+  --color-obsidian-950: 228 228 231;
+  --color-obsidian-900: 244 244 245;
+  --color-obsidian-850: 248 248 250;
+  --color-obsidian-800: 255 255 255;
+  --color-obsidian-750: 238 238 241;
+  --color-obsidian-700: 228 228 231;
+  --color-obsidian-650: 218 218 224;
+  --color-obsidian-600: 212 212 216;
+  --color-obsidian-500: 161 161 170;
+  --color-obsidian-400: 113 113 122;
+
+  --color-industrial-50: 9 9 11;
+  --color-industrial-100: 24 24 27;
+  --color-industrial-200: 39 39 42;
+  --color-industrial-250: 50 50 56;
+  --color-industrial-300: 63 63 70;
+  --color-industrial-400: 82 82 91;
+  --color-industrial-450: 100 100 110;
+  --color-industrial-500: 113 113 122;
+  --color-industrial-600: 161 161 170;
+
+  --color-electric-400: 29 78 216;
+  --color-electric-500: 0 92 230;
+  --color-electric-600: 0 71 179;
+
+  --color-steelgold-400: 161 120 24;
+  --color-steelgold-500: 154 114 22;
+  --color-steelgold-600: 125 92 16;
+}
+
+html.light input[type="date"],
+html.light input[type="time"],
+html.light input[type="datetime-local"],
+html.light input[type="month"],
+html.light select {
+  color-scheme: light !important;
+}
+
 @layer base {
+  html,
   body {
-    @apply bg-obsidian-900 text-industrial-300 font-sans antialiased selection:bg-electric-500 selection:text-white;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
-  
+
+  body {
+    @apply bg-obsidian-900 text-industrial-300 font-sans antialiased selection:bg-electric-500 selection:text-white transition-colors duration-200;
+  }
+
   h1, h2, h3, h4, h5, h6 {
     @apply text-industrial-50 font-bold tracking-tight;
   }
@@ -15,7 +97,7 @@
 @layer components {
   /* Generic util inputs/buttons to maintain legacy auth functionality if not yet rewritten */
   .auth-input-field {
-    @apply w-full px-4 py-2.5 bg-obsidian-800 border border-obsidian-600 rounded text-industrial-50 focus:outline-none focus:border-electric-500 focus:ring-1 focus:ring-electric-500 transition-colors placeholder:text-obsidian-600;
+    @apply w-full px-4 py-2.5 bg-obsidian-900 border border-obsidian-600 rounded text-industrial-50 focus:outline-none focus:border-electric-500 focus:ring-1 focus:ring-electric-500 transition-colors placeholder:text-obsidian-400;
   }
 
   .auth-button {
@@ -23,22 +105,22 @@
   }
 }
 
-:root {
-  --base-font-size: 14px;
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
 }
 
-@media (max-width: 1280px) {
+@media (min-width: 768px) and (max-width: 1280px) {
   :root {
     --base-font-size: 13px;
   }
 }
 
-@media (max-width: 1024px) {
-  :root {
-    --base-font-size: 12px;
-  }
-}
-
 html {
-  font-size: var(--base-font-size) !important;
+  font-size: var(--base-font-size);
 }

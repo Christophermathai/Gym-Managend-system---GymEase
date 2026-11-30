@@ -1,8 +1,8 @@
 export function Footer() {
     return (
-        <footer className="mt-12 pt-8 pb-6 border-t border-obsidian-800 text-industrial-400 font-mono text-[10px] uppercase tracking-widest" data-px-machine="true">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="flex flex-col md:flex-row justify-between items-center gap-4">
+        <footer className="mt-8 pt-6 pb-4 border-t border-obsidian-800 text-industrial-400 font-mono text-[10px] uppercase tracking-widest" data-px-machine="true">
+            <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
+                <div className="flex flex-col md:flex-row justify-between items-center gap-3 sm:gap-4">
                     <div className="text-center md:text-left">
                         <p>
                             SYSTEM DEPLOYED BY{' '}
@@ -10,7 +10,7 @@ export function Footer() {
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-6">
+                    <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
                         <a
                             href="/toc"
                             className="inline-flex items-center gap-2 group hover:text-electric-500 transition-colors"

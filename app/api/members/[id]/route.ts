@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -17,26 +17,29 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const db = await getDatabase();
 
-    // Fetch member
-    const member = await getAsync(db, 'SELECT * FROM members WHERE id = ?', [id]);
+    const [memberRes, subscriptionRes] = await batchAsync(db, [
+      {
+        sql: 'SELECT * FROM members WHERE id = ?',
+        params: [id],
+      },
+      {
+        sql: `SELECT s.*, f.name as plan_name, f.duration, f.monthly_fee
+              FROM subscriptions s
+              LEFT JOIN fee_plans f ON s.fee_plan_id = f.id
+              WHERE s.member_id = ?
+              ORDER BY s.created_at DESC LIMIT 1`,
+        params: [id],
+      },
+    ]);
+
+    const member = memberRes.rows[0];
     if (!member) {
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
 
-    // Fetch latest subscription with fee plan details
-    const subscription = await getAsync(
-      db,
-      `SELECT s.*, f.name as plan_name, f.duration, f.monthly_fee
-       FROM subscriptions s
-       LEFT JOIN fee_plans f ON s.fee_plan_id = f.id
-       WHERE s.member_id = ?
-       ORDER BY s.created_at DESC LIMIT 1`,
-      [id]
-    );
-
     return NextResponse.json({
       member,
-      subscription,
+      subscription: subscriptionRes.rows[0] || null,
     });
   } catch (error) {
     console.error('Error fetching member details:', error);
@@ -97,15 +100,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const updateQuery = `UPDATE members SET ${setClauses.join(', ')} WHERE id = ?`;
     updateParams.push(memberId);
 
-    await runAsync(db, updateQuery, updateParams);
-
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'UPDATE_MEMBER', 'member', memberId, `Updated member: ${member.name}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: updateQuery,
+        params: updateParams,
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'UPDATE_MEMBER', 'member', memberId, `Updated member: ${member.name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -135,20 +140,18 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
 
-    // Delete related records first (due to foreign key constraints)
-    await runAsync(db, 'DELETE FROM payments WHERE member_id = ?', [id]);
-    await runAsync(db, 'DELETE FROM subscriptions WHERE member_id = ?', [id]);
-
-    // Delete the member
-    await runAsync(db, 'DELETE FROM members WHERE id = ?', [id]);
-
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'DELETE_MEMBER', 'member', id, `Deleted member: ${member.name}`, Date.now()]
-    );
+    // Payments & subscriptions use ON DELETE CASCADE in both SQLite and Postgres
+    await batchAsync(db, [
+      {
+        sql: 'DELETE FROM members WHERE id = ?',
+        params: [id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'DELETE_MEMBER', 'member', id, `Deleted member: ${member.name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true, message: 'Member deleted successfully' });
   } catch (error) {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, allAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -22,25 +22,26 @@ export async function GET(request: NextRequest) {
     const offset = parseInt(searchParams.get('offset') || '0');
 
     let query = 'SELECT * FROM expenses';
-    let countQuery = 'SELECT COUNT(*) as count FROM expenses';
-    let sumQuery = 'SELECT SUM(amount) as totalAmount FROM expenses';
+    let statsQuery = 'SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as "totalAmount" FROM expenses';
     const params: any[] = [];
 
     if (category) {
       query += ' WHERE category = ?';
-      countQuery += ' WHERE category = ?';
-      sumQuery += ' WHERE category = ?';
+      statsQuery += ' WHERE category = ?';
       params.push(category);
     }
 
     query += ' ORDER BY expense_date DESC LIMIT ? OFFSET ?';
     const queryParams = [...params, limit, offset];
 
-    const expenses = await allAsync(db, query, queryParams);
-    const countResult = await getAsync(db, countQuery, params);
-    const sumResult = await getAsync(db, sumQuery, params);
-    const total = countResult ? countResult.count : 0;
-    const totalAmount = sumResult ? (sumResult.totalAmount || 0) : 0;
+    const [expensesRes, statsRes] = await batchAsync(db, [
+      { sql: query, params: queryParams },
+      { sql: statsQuery, params },
+    ]);
+
+    const expenses = expensesRes.rows;
+    const total = Number(statsRes.rows[0]?.count ?? 0);
+    const totalAmount = Number(statsRes.rows[0]?.totalAmount ?? 0);
 
     return NextResponse.json({ expenses, total, totalAmount });
   } catch (error) {
@@ -89,20 +90,18 @@ export async function POST(request: NextRequest) {
     const db = await getDatabase();
     const expenseId = generateId('exp_');
 
-    await runAsync(
-      db,
-      `INSERT INTO expenses (id, category, description, amount, expense_date, payment_mode, receipt_number, notes, recorded_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-      [expenseId, category, description, amount, finalExpenseDate, finalPaymentMode, finalReceiptNumber || null, notes || null, userId]
-    );
-
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'ADD_EXPENSE', 'expense', expenseId, `Added expense: ${description} (${amount})`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: `INSERT INTO expenses (id, category, description, amount, expense_date, payment_mode, receipt_number, notes, recorded_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+        params: [expenseId, category, description, amount, finalExpenseDate, finalPaymentMode, finalReceiptNumber || null, notes || null, userId],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'ADD_EXPENSE', 'expense', expenseId, `Added expense: ${description} (${amount})`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ id: expenseId }, { status: 201 });
   } catch (error) {
@@ -157,21 +156,19 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Expense not found' }, { status: 404 });
     }
 
-    await runAsync(
-      db,
-      `UPDATE expenses 
-       SET category = ?, description = ?, amount = ?, expense_date = ?, payment_mode = ?, receipt_number = ?, notes = ?
-       WHERE id = ?`,
-      [category, description, amount, finalExpenseDate, finalPaymentMode, finalReceiptNumber || null, notes || null, id]
-    );
-
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'UPDATE_EXPENSE', 'expense', id, `Updated expense: ${description} (${amount})`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: `UPDATE expenses 
+              SET category = ?, description = ?, amount = ?, expense_date = ?, payment_mode = ?, receipt_number = ?, notes = ?
+              WHERE id = ?`,
+        params: [category, description, amount, finalExpenseDate, finalPaymentMode, finalReceiptNumber || null, notes || null, id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'UPDATE_EXPENSE', 'expense', id, `Updated expense: ${description} (${amount})`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {

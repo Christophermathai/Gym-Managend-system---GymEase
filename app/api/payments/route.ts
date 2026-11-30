@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, allAsync, getAsync } from '@/db';
+import { getDatabase, allAsync, getAsync, batchAsync, type BatchStatement } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -15,6 +15,8 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get('memberId');
     const includeInactive = searchParams.get('includeInactive') === 'true';
+    const rawLimit = searchParams.get('limit');
+    const rawOffset = searchParams.get('offset');
 
     let query = `SELECT p.*, m.name as member_name, m.phone as member_phone,
                    COALESCE(p.amount_due, 0) as amount_due,
@@ -39,6 +41,15 @@ export async function GET(request: NextRequest) {
     }
 
     query += ` ORDER BY p.payment_date DESC`;
+
+    if (!memberId || rawLimit !== null) {
+      const parsedLimit = parseInt(rawLimit || '500', 10);
+      const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 2000) : 500;
+      const parsedOffset = parseInt(rawOffset || '0', 10);
+      const offset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+      query += ' LIMIT ? OFFSET ?';
+      params.push(limit, offset);
+    }
 
     const payments = await allAsync(db, query, params);
 
@@ -123,115 +134,139 @@ export async function POST(request: NextRequest) {
     const perMemberBalance = Math.max(0, Math.round(((perMemberAmountDue - perMemberAmountPaid) + Number.EPSILON) * 100) / 100);
     const perMemberStatus = perMemberBalance > 0 ? 'partial' : (body.status || 'completed');
 
+    const finalSettlePaymentId = body.settlePaymentId || body.settle_payment_id;
+    const isSettlement = !!finalSettlePaymentId;
+    const effectiveAmountDue = isSettlement ? perMemberAmountPaid : perMemberAmountDue;
+    const effectiveBalance = isSettlement ? 0 : perMemberBalance;
+    const effectiveStatus = isSettlement ? 'completed' : perMemberStatus;
+
+    // Pre-fetch any needed subscription/settlement rows before batching all writes atomically
+    const subInfoByMember = new Map<string, { existingSub?: any; lastSub?: any }>();
+    const needsSubLookup = finalPaymentType === 'membership' && feePlan && (explicitStartDate === undefined || explicitStartDate === null);
+    let settlementOrigPayment: any = null;
+
+    if (needsSubLookup || (finalSettlePaymentId && !isCouplePayment)) {
+      const preFetchStatements: BatchStatement[] = [];
+      const currentTime = Date.now();
+      const memberLookupIndexes: Array<{ memberId: string; activeIdx: number; lastIdx: number }> = [];
+
+      if (needsSubLookup) {
+        for (const mId of membersToProcess) {
+          const activeIdx = preFetchStatements.length;
+          preFetchStatements.push({
+            sql: 'SELECT id, end_date FROM subscriptions WHERE member_id = ? AND status = ? AND end_date >= ? ORDER BY end_date DESC LIMIT 1',
+            params: [mId, 'active', currentTime],
+          });
+          let lastIdx = -1;
+          if (useLastMembershipEndDate) {
+            lastIdx = preFetchStatements.length;
+            preFetchStatements.push({
+              sql: 'SELECT id, end_date FROM subscriptions WHERE member_id = ? ORDER BY end_date DESC LIMIT 1',
+              params: [mId],
+            });
+          }
+          memberLookupIndexes.push({ memberId: mId, activeIdx, lastIdx });
+        }
+      }
+
+      let settleIdx = -1;
+      if (finalSettlePaymentId && !isCouplePayment) {
+        settleIdx = preFetchStatements.length;
+        preFetchStatements.push({
+          sql: 'SELECT * FROM payments WHERE id = ?',
+          params: [finalSettlePaymentId],
+        });
+      }
+
+      const preResults = await batchAsync(db, preFetchStatements);
+      for (const info of memberLookupIndexes) {
+        subInfoByMember.set(info.memberId, {
+          existingSub: preResults[info.activeIdx]?.rows[0],
+          lastSub: info.lastIdx >= 0 ? preResults[info.lastIdx]?.rows[0] : undefined,
+        });
+      }
+      if (settleIdx >= 0) {
+        settlementOrigPayment = preResults[settleIdx]?.rows[0] || null;
+      }
+    }
+
+    const writeStatements: BatchStatement[] = [];
+    const nowTimestamp = Date.now();
+
     for (const currentMemberId of membersToProcess) {
       const paymentId = generateId('pay_');
       let subscriptionId = bodySubscriptionId;
 
       if (finalPaymentType === 'membership' && feePlan) {
         if (explicitStartDate !== undefined && explicitStartDate !== null) {
-          // Use explicit start date provided by the frontend Month Selector
           subscriptionId = generateId('sub_');
           const startDate = Number(explicitStartDate);
           const endDate = new Date(startDate);
           endDate.setMonth(endDate.getMonth() + feePlan.duration);
 
-          await runAsync(
-            db,
-            `INSERT INTO subscriptions (id, member_id, fee_plan_id, start_date, end_date, status, created_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-            [subscriptionId, currentMemberId, body.feePlanId, startDate, endDate.getTime(), 'active', userId]
-          );
+          writeStatements.push({
+            sql: `INSERT INTO subscriptions (id, member_id, fee_plan_id, start_date, end_date, status, created_by, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+            params: [subscriptionId, currentMemberId, body.feePlanId, startDate, endDate.getTime(), 'active', userId],
+          });
         } else {
-          // Fallback check if member already has an active subscription
-          const currentTime = Date.now();
-          const existingSubscription = await getAsync(
-            db,
-            'SELECT id, end_date FROM subscriptions WHERE member_id = ? AND status = ? AND end_date >= ? ORDER BY end_date DESC LIMIT 1',
-            [currentMemberId, 'active', currentTime]
-          );
+          const lookup = subInfoByMember.get(currentMemberId);
+          const existingSubscription = lookup?.existingSub;
 
           if (existingSubscription) {
-            // Extend existing subscription
             const currentEndDate = new Date(existingSubscription.end_date);
             const newEndDate = new Date(currentEndDate);
             newEndDate.setMonth(newEndDate.getMonth() + feePlan.duration);
 
-            await runAsync(
-              db,
-              'UPDATE subscriptions SET end_date = ? WHERE id = ?',
-              [newEndDate.getTime(), existingSubscription.id]
-            );
-
+            writeStatements.push({
+              sql: 'UPDATE subscriptions SET end_date = ? WHERE id = ?',
+              params: [newEndDate.getTime(), existingSubscription.id],
+            });
             subscriptionId = existingSubscription.id;
           } else {
-            // Create new subscription
             subscriptionId = generateId('sub_');
             let startDate: any = finalPaymentDate;
-
-            if (useLastMembershipEndDate) {
-              const lastSubscription = await getAsync(
-                db,
-                'SELECT id, end_date FROM subscriptions WHERE member_id = ? ORDER BY end_date DESC LIMIT 1',
-                [currentMemberId]
-              );
-              if (lastSubscription?.end_date) {
-                startDate = lastSubscription.end_date;
-              }
+            if (useLastMembershipEndDate && lookup?.lastSub?.end_date) {
+              startDate = lookup.lastSub.end_date;
             }
 
             const endDate = new Date(startDate);
             endDate.setMonth(endDate.getMonth() + feePlan.duration);
 
-            await runAsync(
-              db,
-              `INSERT INTO subscriptions (id, member_id, fee_plan_id, start_date, end_date, status, created_by, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-              [subscriptionId, currentMemberId, body.feePlanId, startDate, endDate.getTime(), 'active', userId]
-            );
+            writeStatements.push({
+              sql: `INSERT INTO subscriptions (id, member_id, fee_plan_id, start_date, end_date, status, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+              params: [subscriptionId, currentMemberId, body.feePlanId, startDate, endDate.getTime(), 'active', userId],
+            });
           }
         }
       }
 
-      // If settling a previous balance, the new payment itself doesn't have an outstanding balance
-      const finalSettlePaymentId = body.settlePaymentId || body.settle_payment_id;
-      const isSettlement = !!finalSettlePaymentId;
+      writeStatements.push({
+        sql: `INSERT INTO payments (id, member_id, subscription_id, amount, amount_due, balance, payment_type, payment_mode, transaction_id, receipt_no, payment_date, status, notes, recorded_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+        params: [paymentId, currentMemberId, subscriptionId || null, perMemberAmountPaid, effectiveAmountDue, effectiveBalance, finalPaymentType, finalPaymentMode, finalTransactionId || null, finalReceiptNo || null, finalPaymentDate, effectiveStatus, notes || null, userId],
+      });
 
-      const effectiveAmountDue = isSettlement ? perMemberAmountPaid : perMemberAmountDue;
-      const effectiveBalance = isSettlement ? 0 : perMemberBalance;
-      const effectiveStatus = isSettlement ? 'completed' : perMemberStatus;
-
-      await runAsync(
-        db,
-        `INSERT INTO payments (id, member_id, subscription_id, amount, amount_due, balance, payment_type, payment_mode, transaction_id, receipt_no, payment_date, status, notes, recorded_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-        [paymentId, currentMemberId, subscriptionId || null, perMemberAmountPaid, effectiveAmountDue, effectiveBalance, finalPaymentType, finalPaymentMode, finalTransactionId || null, finalReceiptNo || null, finalPaymentDate, effectiveStatus, notes || null, userId]
-      );
-
-      // If settling a previous balance, update the original payment
-      if (finalSettlePaymentId && !isCouplePayment) {
-        // Settlement is typically not done as a new combined couple payment
-        const origPayment = await getAsync(db, 'SELECT * FROM payments WHERE id = ?', [finalSettlePaymentId]);
-        if (origPayment) {
-          const newBalance = Math.max(0, Math.round(((origPayment.balance - perMemberAmountPaid) + Number.EPSILON) * 100) / 100);
-          const newStatus = newBalance > 0 ? 'partial' : 'completed';
-          await runAsync(
-            db,
-            'UPDATE payments SET balance = ?, status = ? WHERE id = ?',
-            [newBalance, newStatus, finalSettlePaymentId]
-          );
-        }
+      if (finalSettlePaymentId && !isCouplePayment && settlementOrigPayment) {
+        const newBalance = Math.max(0, Math.round(((settlementOrigPayment.balance - perMemberAmountPaid) + Number.EPSILON) * 100) / 100);
+        const newStatus = newBalance > 0 ? 'partial' : 'completed';
+        writeStatements.push({
+          sql: 'UPDATE payments SET balance = ?, status = ? WHERE id = ?',
+          params: [newBalance, newStatus, finalSettlePaymentId],
+        });
       }
 
-      // Log action
-      await runAsync(
-        db,
-        `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [generateId('log_'), userId, 'RECORD_PAYMENT', 'payment', paymentId, `Recorded ${finalPaymentType} payment of ${perMemberAmountPaid} for member ${currentMemberId}`, Date.now()]
-      );
+      writeStatements.push({
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'RECORD_PAYMENT', 'payment', paymentId, `Recorded ${finalPaymentType} payment of ${perMemberAmountPaid} for member ${currentMemberId}`, nowTimestamp],
+      });
     }
 
-    return NextResponse.json({ success: true }, { status: 201 });
+    await batchAsync(db, writeStatements);
+
+    return NextResponse.json({ success: true, balance: effectiveBalance }, { status: 201 });
   } catch (error) {
     console.error('Error recording payment:', error);
     return NextResponse.json({ error: 'Failed to record payment' }, { status: 500 });
@@ -263,19 +298,17 @@ export async function PUT(request: NextRequest) {
 
     // Currently only supporting notes update, can be expanded later
     if (notes !== undefined) {
-      await runAsync(
-        db,
-        'UPDATE payments SET notes = ? WHERE id = ?',
-        [notes, id]
-      );
-
-      // Log action
-      await runAsync(
-        db,
-        `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [generateId('log_'), userId, 'UPDATE_PAYMENT', 'payment', id, 'Updated payment notes', Date.now()]
-      );
+      await batchAsync(db, [
+        {
+          sql: 'UPDATE payments SET notes = ? WHERE id = ?',
+          params: [notes, id],
+        },
+        {
+          sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          params: [generateId('log_'), userId, 'UPDATE_PAYMENT', 'payment', id, 'Updated payment notes', Date.now()],
+        },
+      ]);
     }
 
     return NextResponse.json({ success: true });
@@ -307,47 +340,51 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Payment not found' }, { status: 404 });
     }
 
-    await runAsync(
-      db,
-      'UPDATE payments SET is_active = ? WHERE id = ?',
-      [is_active ? 1 : 0, id]
-    );
+    const statements: BatchStatement[] = [
+      {
+        sql: 'UPDATE payments SET is_active = ? WHERE id = ?',
+        params: [is_active ? 1 : 0, id],
+      },
+    ];
 
     // If this is a membership payment with a linked subscription, update the subscription status
     if (payment.subscription_id && payment.payment_type === 'membership') {
       if (!is_active) {
-        // Soft-deleting: cancel the subscription and expire it immediately
-        await runAsync(
-          db,
-          "UPDATE subscriptions SET status = 'cancelled', end_date = ? WHERE id = ?",
-          [Date.now(), payment.subscription_id]
-        );
+        statements.push({
+          sql: "UPDATE subscriptions SET status = 'cancelled', end_date = ? WHERE id = ?",
+          params: [Date.now(), payment.subscription_id],
+        });
       } else {
-        // Restoring: reactivate the subscription and recalculate end_date from fee plan
-        const sub = await getAsync(db, 'SELECT * FROM subscriptions WHERE id = ?', [payment.subscription_id]);
-        if (sub) {
-          const feePlan = await getAsync(db, 'SELECT duration FROM fee_plans WHERE id = ?', [sub.fee_plan_id]);
-          let newEndDate = sub.end_date;
-          if (feePlan && sub.start_date) {
-            const startDate = new Date(sub.start_date);
-            startDate.setMonth(startDate.getMonth() + feePlan.duration);
+        const subWithPlan = await getAsync(
+          db,
+          `SELECT s.start_date, s.end_date, f.duration
+           FROM subscriptions s
+           LEFT JOIN fee_plans f ON s.fee_plan_id = f.id
+           WHERE s.id = ?`,
+          [payment.subscription_id]
+        );
+        if (subWithPlan) {
+          let newEndDate = subWithPlan.end_date;
+          if (subWithPlan.duration && subWithPlan.start_date) {
+            const startDate = new Date(subWithPlan.start_date);
+            startDate.setMonth(startDate.getMonth() + subWithPlan.duration);
             newEndDate = startDate.getTime();
           }
-          await runAsync(
-            db,
-            "UPDATE subscriptions SET status = 'active', end_date = ? WHERE id = ?",
-            [newEndDate, payment.subscription_id]
-          );
+          statements.push({
+            sql: "UPDATE subscriptions SET status = 'active', end_date = ? WHERE id = ?",
+            params: [newEndDate, payment.subscription_id],
+          });
         }
       }
     }
 
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, is_active ? 'RESTORE_PAYMENT' : 'SOFT_DELETE_PAYMENT', 'payment', id, `${is_active ? 'Restored' : 'Soft-deleted'} payment of ${payment.amount}`, Date.now()]
-    );
+    statements.push({
+      sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      params: [generateId('log_'), userId, is_active ? 'RESTORE_PAYMENT' : 'SOFT_DELETE_PAYMENT', 'payment', id, `${is_active ? 'Restored' : 'Soft-deleted'} payment of ${payment.amount}`, Date.now()],
+    });
+
+    await batchAsync(db, statements);
 
     return NextResponse.json({ success: true });
   } catch (error) {

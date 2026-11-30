@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, allAsync, getAsync } from '@/db';
+import { getDatabase, allAsync, batchAsync } from '@/db';
 import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
@@ -157,37 +157,48 @@ export async function GET(request: NextRequest) {
 
         // ─── FINANCIAL SUMMARY REPORT ─────────────────────────────────────────────
         if (type === 'summary') {
-            const payments = await allAsync(
-                db,
-                `SELECT amount, payment_date, payment_type FROM payments WHERE status = 'completed' AND COALESCE(is_active, 1) = 1 AND payment_date >= ? AND payment_date <= ?`,
-                [from, to]
-            );
+            const [revByTypeRes, expByCatRes, activeMembersRes] = await batchAsync(db, [
+                {
+                    sql: `SELECT payment_type, COALESCE(SUM(amount), 0) AS total
+                          FROM payments
+                          WHERE status = 'completed'
+                            AND COALESCE(is_active, 1) = 1
+                            AND payment_date >= ?
+                            AND payment_date <= ?
+                          GROUP BY payment_type`,
+                    params: [from, to],
+                },
+                {
+                    sql: `SELECT category, COALESCE(SUM(amount), 0) AS total
+                          FROM expenses
+                          WHERE expense_date >= ? AND expense_date <= ?
+                          GROUP BY category`,
+                    params: [from, to],
+                },
+                {
+                    sql: 'SELECT COUNT(*) as count FROM members WHERE is_active = 1',
+                    params: [],
+                },
+            ]);
 
-            const expenses = await allAsync(
-                db,
-                `SELECT amount, expense_date, category FROM expenses WHERE expense_date >= ? AND expense_date <= ?`,
-                [from, to]
-            );
-
-            const totalRevenue = payments.reduce((sum: number, p: any) => sum + p.amount, 0);
-            const totalExpenses = expenses.reduce((sum: number, e: any) => sum + e.amount, 0);
-            const netProfit = Math.round(((totalRevenue - totalExpenses) + Number.EPSILON) * 100) / 100;
-
-            // Revenue by payment type
             const revenueByType: Record<string, number> = {};
-            payments.forEach((p: any) => {
-                revenueByType[p.payment_type] = (revenueByType[p.payment_type] || 0) + p.amount;
-            });
+            let totalRevenue = 0;
+            for (const row of revByTypeRes.rows) {
+                const amt = Number(row.total ?? 0);
+                revenueByType[row.payment_type] = amt;
+                totalRevenue += amt;
+            }
 
-            // Expenses by category
             const expensesByCategory: Record<string, number> = {};
-            expenses.forEach((e: any) => {
-                expensesByCategory[e.category] = (expensesByCategory[e.category] || 0) + e.amount;
-            });
+            let totalExpenses = 0;
+            for (const row of expByCatRes.rows) {
+                const amt = Number(row.total ?? 0);
+                expensesByCategory[row.category] = amt;
+                totalExpenses += amt;
+            }
 
-            // Active members count
-            const activeMembersRow = await getAsync(db, 'SELECT COUNT(*) as count FROM members WHERE is_active = 1', []);
-            const activeMembers = activeMembersRow?.count || 0;
+            const netProfit = Math.round(((totalRevenue - totalExpenses) + Number.EPSILON) * 100) / 100;
+            const activeMembers = Number(activeMembersRes.rows[0]?.count ?? 0);
 
             return NextResponse.json({
                 type,

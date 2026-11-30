@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthContext } from '@/app/lib/api-utils';
-import bcrypt from 'bcryptjs';
+import { getAuthContext, invalidateAuthCacheForUser } from '@/app/lib/api-utils';
+import { hashPassword, verifyPassword } from '@/app/lib/auth';
 
 export async function POST(
   request: NextRequest,
@@ -33,18 +33,22 @@ export async function POST(
 
     const db = await getDatabase();
 
-    // ── 1. Verify admin password ──────────────────────────────────────────────
-    const adminUser = await getAsync(db, 'SELECT password FROM users WHERE id = ?', [userId]);
+    // ── 1 & 2. Fetch admin password hash & target staff record in 1 batch ─────
+    const [adminRes, staffRes] = await batchAsync(db, [
+      { sql: 'SELECT password FROM users WHERE id = ?', params: [userId] },
+      { sql: 'SELECT * FROM staff WHERE id = ?', params: [id] },
+    ]);
+
+    const adminUser = adminRes.rows[0];
     if (!adminUser) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
-    const passwordValid = await bcrypt.compare(adminPassword, adminUser.password);
+    const passwordValid = await verifyPassword(adminPassword, adminUser.password);
     if (!passwordValid) {
       return NextResponse.json({ error: 'Incorrect admin password' }, { status: 401 });
     }
 
-    // ── 2. Find the trainer staff record ─────────────────────────────────────
-    const staffMember = await getAsync(db, 'SELECT * FROM staff WHERE id = ?', [id]);
+    const staffMember = staffRes.rows[0];
     if (!staffMember) {
       return NextResponse.json({ error: 'Staff member not found' }, { status: 404 });
     }
@@ -56,41 +60,40 @@ export async function POST(
     }
 
     // ── 3. Find the trainer's user account ───────────────────────────────────
-    const trainerUser = await getAsync(db, 'SELECT id FROM users WHERE email = ? COLLATE NOCASE', [staffMember.email]);
+    const trainerUser = await getAsync(db, 'SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [staffMember.email]);
     if (!trainerUser) {
       return NextResponse.json({ error: 'Trainer login account not found' }, { status: 404 });
     }
 
     if (action === 'reset') {
-      // Hash and update password
-      const hashed = await bcrypt.hash(newPassword, 10);
-      await runAsync(db, 'UPDATE users SET password = ? WHERE id = ?', [hashed, trainerUser.id]);
-
-      await runAsync(
-        db,
-        `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [generateId('log_'), userId, 'RESET_TRAINER_PASSWORD', 'staff', id,
-          `Admin reset password for trainer: ${staffMember.name}`, Date.now()]
-      );
+      const hashed = await hashPassword(newPassword);
+      await batchAsync(db, [
+        { sql: 'UPDATE users SET password = ? WHERE id = ?', params: [hashed, trainerUser.id] },
+        {
+          sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          params: [generateId('log_'), userId, 'RESET_TRAINER_PASSWORD', 'staff', id,
+            `Admin reset password for trainer: ${staffMember.name}`, Date.now()],
+        },
+      ]);
+      invalidateAuthCacheForUser(trainerUser.id);
 
       return NextResponse.json({ success: true, message: `Password reset for ${staffMember.name}` });
     }
 
     if (action === 'revoke') {
-      // Delete the user account → trainer can no longer log in
-      await runAsync(db, 'DELETE FROM user_profiles WHERE user_id = ?', [trainerUser.id]);
-      await runAsync(db, 'DELETE FROM users WHERE id = ?', [trainerUser.id]);
-      // Mark staff as inactive too
-      await runAsync(db, 'UPDATE staff SET is_active = 0 WHERE id = ?', [id]);
-
-      await runAsync(
-        db,
-        `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [generateId('log_'), userId, 'REVOKE_TRAINER_ACCESS', 'staff', id,
-          `Admin revoked login access for trainer: ${staffMember.name}`, Date.now()]
-      );
+      await batchAsync(db, [
+        { sql: 'DELETE FROM user_profiles WHERE user_id = ?', params: [trainerUser.id] },
+        { sql: 'DELETE FROM users WHERE id = ?', params: [trainerUser.id] },
+        { sql: 'UPDATE staff SET is_active = 0 WHERE id = ?', params: [id] },
+        {
+          sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          params: [generateId('log_'), userId, 'REVOKE_TRAINER_ACCESS', 'staff', id,
+            `Admin revoked login access for trainer: ${staffMember.name}`, Date.now()],
+        },
+      ]);
+      invalidateAuthCacheForUser(trainerUser.id);
 
       return NextResponse.json({ success: true, message: `Login access revoked for ${staffMember.name}` });
     }

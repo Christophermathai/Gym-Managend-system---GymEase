@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, allAsync, getAsync } from '@/db';
+import { getDatabase, allAsync, getAsync, batchAsync, type BatchStatement } from '@/db';
 import { generateId, generateMemberId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
+
+const MEMBER_ID_CHUNK_SIZE = 400;
 
 export async function GET(request: NextRequest) {
   try {
@@ -22,18 +24,22 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search');
     const isActive = searchParams.get('isActive');
+    const includeAllPayments = searchParams.get('includeAllPayments') === 'true';
     const limit = parseInt(searchParams.get('limit') || '50');
     const offset = parseInt(searchParams.get('offset') || '0');
 
     let query = `
+      WITH latest_sub AS (
+        SELECT id, member_id, fee_plan_id, start_date, end_date, status,
+               ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY created_at DESC) AS rn
+        FROM subscriptions
+      )
       SELECT 
         m.*,
         s.id as subscription_id, s.fee_plan_id, s.start_date, s.end_date, s.status as subscription_status,
         f.name as plan_name, f.duration, f.monthly_fee, f.is_personal_training
       FROM members m
-      LEFT JOIN subscriptions s ON m.id = s.member_id AND s.id = (
-        SELECT id FROM subscriptions WHERE member_id = m.id ORDER BY created_at DESC LIMIT 1
-      )
+      LEFT JOIN latest_sub s ON m.id = s.member_id AND s.rn = 1
       LEFT JOIN fee_plans f ON s.fee_plan_id = f.id
     `;
     const params: any[] = [];
@@ -45,7 +51,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (search) {
-      conditions.push('m.name LIKE ?');
+      conditions.push('LOWER(m.name) LIKE LOWER(?)');
       params.push(`%${search}%`);
     }
 
@@ -58,37 +64,81 @@ export async function GET(request: NextRequest) {
 
     const members = await allAsync(db, query, params);
 
-    // Grouping results and fetching payments efficiently (could also be joined but payments is 1:N)
-    const membersWithPayments = await Promise.all(
-      members.map(async (member: any) => {
-        const payments = await allAsync(
-          db,
-          'SELECT * FROM payments WHERE member_id = ? AND COALESCE(is_active, 1) = 1 ORDER BY payment_date DESC',
-          [member.id]
-        );
+    const paymentsByMember = new Map<string, any[]>();
+    if (members.length > 0) {
+      const memberIds = members.map((m: any) => m.id as string);
+      const paymentStatements: BatchStatement[] = [];
 
-        // Normalize subscription structure to match previous API response
-        const subscription = member.subscription_id ? {
-          id: member.subscription_id,
-          member_id: member.id,
-          fee_plan_id: member.fee_plan_id,
-          start_date: member.start_date,
-          end_date: member.end_date,
-          status: member.subscription_status,
-          plan_name: member.plan_name,
-          duration: member.duration,
-          monthly_fee: member.monthly_fee,
-          is_personal_training: member.is_personal_training
-        } : null;
+      for (let i = 0; i < memberIds.length; i += MEMBER_ID_CHUNK_SIZE) {
+        const chunkIds = memberIds.slice(i, i + MEMBER_ID_CHUNK_SIZE);
+        const placeholders = chunkIds.map(() => '?').join(',');
+        if (includeAllPayments) {
+          paymentStatements.push({
+            sql: `SELECT * FROM payments WHERE member_id IN (${placeholders}) AND COALESCE(is_active, 1) = 1 ORDER BY payment_date DESC`,
+            params: chunkIds,
+          });
+        } else {
+          paymentStatements.push({
+            sql: `WITH ranked_payments AS (
+                    SELECT id, member_id, subscription_id, amount, amount_due, balance,
+                           payment_type, payment_mode, payment_date, status, is_active,
+                           ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY payment_date DESC) AS rn,
+                           ROW_NUMBER() OVER (PARTITION BY member_id, payment_type ORDER BY payment_date DESC) AS type_rn
+                    FROM payments
+                    WHERE member_id IN (${placeholders}) AND COALESCE(is_active, 1) = 1
+                  )
+                  SELECT id, member_id, subscription_id, amount, amount_due, balance,
+                         payment_type, payment_mode, payment_date, status, is_active
+                  FROM ranked_payments
+                  WHERE rn = 1
+                     OR status = 'partial'
+                     OR COALESCE(balance, 0) > 0
+                     OR (payment_type = 'admission' AND type_rn = 1)
+                  ORDER BY payment_date DESC`,
+            params: chunkIds,
+          });
+        }
+      }
 
-        return {
-          ...member,
-          subscription,
-          subscriptions: subscription ? [subscription] : [],
-          payments: payments || [],
-        };
-      })
-    );
+      const chunkResults =
+        paymentStatements.length === 1
+          ? [{ rows: await allAsync(db, paymentStatements[0].sql, paymentStatements[0].params), changes: 0 }]
+          : await batchAsync(db, paymentStatements);
+
+      for (const res of chunkResults) {
+        for (const payment of res.rows) {
+          const list = paymentsByMember.get(payment.member_id);
+          if (list) {
+            list.push(payment);
+          } else {
+            paymentsByMember.set(payment.member_id, [payment]);
+          }
+        }
+      }
+    }
+
+    const membersWithPayments = members.map((member: any) => {
+      // Normalize subscription structure to match previous API response
+      const subscription = member.subscription_id ? {
+        id: member.subscription_id,
+        member_id: member.id,
+        fee_plan_id: member.fee_plan_id,
+        start_date: member.start_date,
+        end_date: member.end_date,
+        status: member.subscription_status,
+        plan_name: member.plan_name,
+        duration: member.duration,
+        monthly_fee: member.monthly_fee,
+        is_personal_training: member.is_personal_training
+      } : null;
+
+      return {
+        ...member,
+        subscription,
+        subscriptions: subscription ? [subscription] : [],
+        payments: paymentsByMember.get(member.id) || [],
+      };
+    });
 
     return NextResponse.json({ members: membersWithPayments });
   } catch (error: any) {
@@ -160,32 +210,35 @@ export async function POST(request: NextRequest) {
     const memberDocId = generateId('member_');
     const now = Date.now();
 
-    // Use a transaction for atomic member creation
+    // Use atomic batch for member creation (single HTTP transaction on Neon, avoids WebSocket Pool)
     try {
-      db.transaction(() => {
-        // Create member
-        db.prepare(`
-          INSERT INTO members (id, member_id, name, email, phone, gender, blood_group, admission_date, is_active, created_by, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        `).run(memberDocId, memberId, name, email || null, normalizedPhone, gender || null, finalBloodGroup || null, finalAdmissionDate, 1, userId);
+      const statements: BatchStatement[] = [
+        {
+          sql: `INSERT INTO members (id, member_id, name, email, phone, gender, blood_group, admission_date, is_active, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          params: [memberDocId, memberId, name, email || null, normalizedPhone, gender || null, finalBloodGroup || null, finalAdmissionDate, 1, userId],
+        },
+      ];
 
-        if (feePlan) {
-          const subscriptionEndDate = new Date(finalAdmissionDate);
-          subscriptionEndDate.setMonth(subscriptionEndDate.getMonth() + feePlan.duration);
-          const subscriptionId = generateId('sub_');
+      if (feePlan) {
+        const subscriptionEndDate = new Date(finalAdmissionDate);
+        subscriptionEndDate.setMonth(subscriptionEndDate.getMonth() + feePlan.duration);
+        const subscriptionId = generateId('sub_');
 
-          db.prepare(`
-            INSERT INTO subscriptions (id, member_id, fee_plan_id, start_date, end_date, status, created_by, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-          `).run(subscriptionId, memberDocId, finalFeePlanId, finalAdmissionDate, subscriptionEndDate.getTime(), 'active', userId);
-        }
+        statements.push({
+          sql: `INSERT INTO subscriptions (id, member_id, fee_plan_id, start_date, end_date, status, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+          params: [subscriptionId, memberDocId, finalFeePlanId, finalAdmissionDate, subscriptionEndDate.getTime(), 'active', userId],
+        });
+      }
 
-        // Log action
-        db.prepare(`
-          INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(generateId('log_'), userId, 'ADD_MEMBER', 'member', memberDocId, `Added new member: ${name} (${memberId})`, now);
-      })();
+      statements.push({
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'ADD_MEMBER', 'member', memberDocId, `Added new member: ${name} (${memberId})`, now],
+      });
+
+      await batchAsync(db, statements);
 
       return NextResponse.json(
         { memberDocId, memberId },

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, allAsync } from '@/db';
+import { getDatabase, allAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -95,20 +95,18 @@ export async function POST(request: NextRequest) {
     const db = await getDatabase();
     const feePlanId = generateId('plan_');
 
-    await runAsync(
-      db,
-      `INSERT INTO fee_plans (id, name, description, duration, monthly_fee, admission_fee, registration_fee, security_deposit, is_personal_training, is_couple_package, is_active, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-      [feePlanId, name, description || null, duration, finalMonthlyFee, finalAdmissionFee || null, finalRegistrationFee || null, finalSecurityDeposit || null, is_personal_training ? 1 : 0, is_couple_package ? 1 : 0, 1, userId]
-    );
-
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'CREATE_FEE_PLAN', 'feePlan', feePlanId, `Created fee plan: ${name}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: `INSERT INTO fee_plans (id, name, description, duration, monthly_fee, admission_fee, registration_fee, security_deposit, is_personal_training, is_couple_package, is_active, created_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+        params: [feePlanId, name, description || null, duration, finalMonthlyFee, finalAdmissionFee || null, finalRegistrationFee || null, finalSecurityDeposit || null, is_personal_training ? 1 : 0, is_couple_package ? 1 : 0, 1, userId],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'CREATE_FEE_PLAN', 'feePlan', feePlanId, `Created fee plan: ${name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ id: feePlanId }, { status: 201 });
   } catch (error) {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -66,14 +66,17 @@ async function updateLeadHandler(
 
     const updateQuery = `UPDATE leads SET ${updates.join(', ')} WHERE id = ?`;
 
-    await runAsync(db, updateQuery, values);
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'UPDATE_LEAD', 'lead', id, `Updated lead: ${lead.name} - Status: ${status || lead.status}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: updateQuery,
+        params: values,
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'UPDATE_LEAD', 'lead', id, `Updated lead: ${lead.name} - Status: ${status || lead.status}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -114,14 +117,17 @@ export async function DELETE(
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
     }
 
-    await runAsync(db, 'DELETE FROM leads WHERE id = ?', [id]);
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'DELETE_LEAD', 'lead', id, `Deleted lead: ${lead.name}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: 'DELETE FROM leads WHERE id = ?',
+        params: [id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'DELETE_LEAD', 'lead', id, `Deleted lead: ${lead.name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {

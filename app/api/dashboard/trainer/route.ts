@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, allAsync, getAsync } from '@/db';
+import { getDatabase, batchAsync } from '@/db';
 import { getAuthContext } from '@/app/lib/api-utils';
 
 export async function GET(request: NextRequest) {
@@ -19,108 +19,105 @@ export async function GET(request: NextRequest) {
     const now = Date.now();
     const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
     const sevenDaysFromNow = now + (7 * 24 * 60 * 60 * 1000);
+    const monthWindowEnd = startOfMonth + (30 * 24 * 60 * 60 * 1000);
 
-    // Active members count
-    const activeMembers = await allAsync(
-      db,
-      'SELECT id FROM members WHERE is_active = ?',
-      [1]
-    );
+    const [
+      memberCountsRes,
+      expiringCountRes,
+      partialCountRes,
+      paidCountRes,
+      pendingMembersRes,
+      expiringMembersRes,
+      recentLeadsRes,
+    ] = await batchAsync(db, [
+      // 0. Active members & new admissions this month
+      {
+        sql: `SELECT
+                COUNT(*) AS active_members,
+                COALESCE(SUM(CASE WHEN admission_date >= ? AND admission_date < ? THEN 1 ELSE 0 END), 0) AS new_admissions_month
+              FROM members
+              WHERE is_active = 1`,
+        params: [startOfMonth, monthWindowEnd],
+      },
+      // 1. Expiring memberships count
+      {
+        sql: 'SELECT COUNT(*) AS count FROM subscriptions WHERE end_date >= ? AND end_date <= ? AND status = ?',
+        params: [now, sevenDaysFromNow, 'active'],
+      },
+      // 2. Partial members count
+      {
+        sql: `SELECT COUNT(DISTINCT m.id) AS count
+              FROM members m
+              INNER JOIN payments p ON m.id = p.member_id
+              WHERE m.is_active = 1 AND p.status = 'partial' AND p.balance > 0 AND COALESCE(p.is_active, 1) = 1`,
+      },
+      // 3. Paid members count
+      {
+        sql: `SELECT COUNT(DISTINCT m.id) AS count
+              FROM members m
+              INNER JOIN subscriptions s ON m.id = s.member_id
+              WHERE m.is_active = 1
+                AND s.end_date >= ?
+                AND s.status = 'active'
+                AND NOT EXISTS (
+                  SELECT 1 FROM payments p
+                  WHERE p.member_id = m.id
+                    AND p.status = 'partial'
+                    AND p.balance > 0
+                    AND COALESCE(p.is_active, 1) = 1
+                )`,
+        params: [now],
+      },
+      // 4. Pending / unpaid active members (deduplicated ids, names, phones in one query)
+      {
+        sql: `SELECT DISTINCT m.id, m.name, m.phone
+              FROM members m
+              LEFT JOIN payments p ON m.id = p.member_id
+                AND p.status IN ('pending', 'partial')
+                AND (p.balance > 0 OR p.status = 'pending')
+                AND COALESCE(p.is_active, 1) = 1
+              WHERE m.is_active = 1
+                AND (
+                  p.id IS NOT NULL
+                  OR NOT EXISTS (
+                    SELECT 1 FROM subscriptions s
+                    WHERE s.member_id = m.id AND s.end_date >= ? AND s.status = 'active'
+                  )
+                )`,
+        params: [now],
+      },
+      // 5. Expiring members
+      {
+        sql: `SELECT m.*, s.end_date
+              FROM members m
+              LEFT JOIN subscriptions s ON m.id = s.member_id
+              WHERE s.end_date >= ? AND s.end_date <= ? AND s.status = ? AND m.is_active = ?
+              ORDER BY s.end_date ASC
+              LIMIT 10`,
+        params: [now, sevenDaysFromNow, 'active', 1],
+      },
+      // 6. Leads assigned to this trainer
+      {
+        sql: 'SELECT * FROM leads WHERE assigned_to = ? ORDER BY created_at DESC LIMIT 10',
+        params: [userId],
+      },
+    ]);
 
-    // Pending payments (count only, no amounts for trainers)
-    // Filter for members with 'pending' status OR active members with no current 'active' subscription
-    const pendingAndPartialPayments = await allAsync(
-      db,
-      `SELECT DISTINCT m.id, p.balance, p.status 
-       FROM members m
-       LEFT JOIN payments p ON m.id = p.member_id
-       LEFT JOIN subscriptions s ON m.id = s.member_id
-       WHERE m.is_active = 1 
-       AND (
-         p.status IN ('pending', 'partial') AND (p.balance > 0 OR p.status = 'pending') AND COALESCE(p.is_active, 1) = 1
-         OR m.id NOT IN (SELECT member_id FROM subscriptions WHERE end_date >= ? AND status = 'active')
-       )`,
-      [now]
-    );
-
-    const pendingPaymentsCount = pendingAndPartialPayments.length;
-
-    // New admissions this month
-    const newAdmissions = await allAsync(
-      db,
-      'SELECT id FROM members WHERE admission_date >= ? AND admission_date < ? AND is_active = ?',
-      [startOfMonth, startOfMonth + (30 * 24 * 60 * 60 * 1000), 1]
-    );
-
-    // Expiring memberships
-    const expiringSubscriptions = await allAsync(
-      db,
-      'SELECT id FROM subscriptions WHERE end_date >= ? AND end_date <= ? AND status = ?',
-      [now, sevenDaysFromNow, 'active']
-    );
-
-    // Get member details for pending payments (names only, no amounts)
-    const pendingMemberIds = [...new Set(pendingAndPartialPayments.map((p: any) => p.id))];
-    const pendingMembers = await Promise.all(
-      pendingMemberIds.slice(0, 10).map(id => getAsync(db, 'SELECT id, name, phone FROM members WHERE id = ?', [id]))
-    );
-
-    // Expiring members
-    const expiringMembers = await allAsync(
-      db,
-      `SELECT m.*, s.end_date
-       FROM members m
-       LEFT JOIN subscriptions s ON m.id = s.member_id
-       WHERE s.end_date >= ? AND s.end_date <= ? AND s.status = ? AND m.is_active = ?
-       ORDER BY s.end_date ASC
-       LIMIT 10`,
-      [now, sevenDaysFromNow, 'active', 1]
-    );
-
-    // Leads assigned to this trainer
-    const recentLeads = await allAsync(
-      db,
-      'SELECT * FROM leads WHERE assigned_to = ? ORDER BY created_at DESC LIMIT 10',
-      [userId]
-    );
-
-    // Partial members (members with an outstanding partial balance)
-    const partialMembers = await allAsync(
-      db,
-      `SELECT DISTINCT m.id
-       FROM members m
-       INNER JOIN payments p ON m.id = p.member_id
-       WHERE m.is_active = 1 AND p.status = 'partial' AND p.balance > 0 AND COALESCE(p.is_active, 1) = 1`,
-      []
-    );
-
-    // Paid members (members with an active subscription and NO outstanding partial balance)
-    const paidMembers = await allAsync(
-      db,
-      `SELECT DISTINCT m.id
-       FROM members m
-       INNER JOIN subscriptions s ON m.id = s.member_id
-       WHERE m.is_active = 1 
-         AND s.end_date >= ?
-         AND s.status = 'active'
-         AND m.id NOT IN (
-           SELECT member_id FROM payments WHERE status = 'partial' AND balance > 0 AND COALESCE(is_active, 1) = 1
-         )`,
-      [now]
-    );
+    const memberCounts = memberCountsRes.rows[0] || {};
+    const pendingRows = pendingMembersRes.rows;
 
     return NextResponse.json({
       overview: {
-        totalActiveMembers: activeMembers.length,
-        pendingPaymentsCount: pendingPaymentsCount,
-        paidMembersCount: paidMembers.length,
-        partialMembersCount: partialMembers.length,
-        newAdmissionsMonth: newAdmissions.length,
-        expiringMemberships: expiringSubscriptions.length,
+        totalActiveMembers: Number(memberCounts.active_members ?? 0),
+        pendingPaymentsCount: pendingRows.length,
+        paidMembersCount: Number(paidCountRes.rows[0]?.count ?? 0),
+        partialMembersCount: Number(partialCountRes.rows[0]?.count ?? 0),
+        newAdmissionsMonth: Number(memberCounts.new_admissions_month ?? 0),
+        expiringMemberships: Number(expiringCountRes.rows[0]?.count ?? 0),
       },
-      pendingMembers: pendingMembers.filter(Boolean),
-      expiringMembers,
-      recentLeads,
+      pendingMembers: pendingRows.slice(0, 10),
+      expiringMembers: expiringMembersRes.rows,
+      recentLeads: recentLeadsRes.rows,
     });
   } catch (error) {
     console.error('Error fetching trainer dashboard:', error);

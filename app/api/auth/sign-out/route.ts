@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, runAsync } from '@/db';
 import { extractToken } from '@/app/lib/auth';
+import { invalidateAuthCache } from '@/app/lib/api-utils';
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,8 +13,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (token) {
+      invalidateAuthCache(token);
       const db = await getDatabase();
-      await runAsync(db, 'INSERT OR IGNORE INTO invalidated_tokens (token) VALUES (?)', [token]);
+      await runAsync(
+        db,
+        'INSERT INTO invalidated_tokens (token) VALUES (?) ON CONFLICT (token) DO NOTHING',
+        [token]
+      );
     }
   } catch (error) {
     console.error('Logout error:', error);

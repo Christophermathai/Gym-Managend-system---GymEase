@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -52,20 +52,19 @@ export async function PUT(
       return NextResponse.json({ error: 'Fee plan not found' }, { status: 404 });
     }
 
-    await runAsync(
-      db,
-      `UPDATE fee_plans SET name = ?, description = ?, duration = ?, monthly_fee = ?, 
-       admission_fee = ?, registration_fee = ?, security_deposit = ?, is_personal_training = ?, is_couple_package = ?, is_active = ?
-       WHERE id = ?`,
-      [name, description || null, duration, finalMonthlyFee, finalAdmissionFee || 0, finalRegistrationFee || 0, finalSecurityDeposit || 0, is_personal_training ? 1 : 0, is_couple_package ? 1 : 0, is_active !== undefined ? (is_active ? 1 : 0) : plan.is_active, id]
-    );
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'UPDATE_PLAN', 'fee_plan', id, `Updated plan: ${name}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: `UPDATE fee_plans SET name = ?, description = ?, duration = ?, monthly_fee = ?, 
+              admission_fee = ?, registration_fee = ?, security_deposit = ?, is_personal_training = ?, is_couple_package = ?, is_active = ?
+              WHERE id = ?`,
+        params: [name, description || null, duration, finalMonthlyFee, finalAdmissionFee || 0, finalRegistrationFee || 0, finalSecurityDeposit || 0, is_personal_training ? 1 : 0, is_couple_package ? 1 : 0, is_active !== undefined ? (is_active ? 1 : 0) : plan.is_active, id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'UPDATE_PLAN', 'fee_plan', id, `Updated plan: ${name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -96,23 +95,18 @@ export async function DELETE(
       return NextResponse.json({ error: 'Fee plan not found' }, { status: 404 });
     }
 
-    console.log('Deleting fee plan:', id, 'Current is_active:', plan.is_active);
-
-    // Soft delete: Mark as inactive
-    const result = await runAsync(db, 'UPDATE fee_plans SET is_active = ? WHERE id = ?', [0, id]);
-
-    console.log('Delete result:', result);
-
-    // Verify the update
-    const updatedPlan = await getAsync(db, 'SELECT * FROM fee_plans WHERE id = ?', [id]);
-    console.log('After update, is_active:', updatedPlan?.is_active);
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'DELETE_PLAN', 'fee_plan', id, `Deleted plan: ${plan.name}`, Date.now()]
-    );
+    // Soft delete: Mark as inactive + log in 1 batch
+    await batchAsync(db, [
+      {
+        sql: 'UPDATE fee_plans SET is_active = ? WHERE id = ?',
+        params: [0, id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'DELETE_PLAN', 'fee_plan', id, `Deleted plan: ${plan.name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {

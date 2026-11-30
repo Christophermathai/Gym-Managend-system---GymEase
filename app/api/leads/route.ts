@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, allAsync, getAsync } from '@/db';
+import { getDatabase, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -29,9 +29,13 @@ export async function GET(request: NextRequest) {
     query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
     const queryParams = [...params, limit, offset];
 
-    const leads = await allAsync(db, query, queryParams);
-    const countResult = await getAsync(db, countQuery, params);
-    const total = countResult ? countResult.count : 0;
+    const [leadsRes, countRes] = await batchAsync(db, [
+      { sql: query, params: queryParams },
+      { sql: countQuery, params },
+    ]);
+
+    const leads = leadsRes.rows;
+    const total = Number(countRes.rows[0]?.count ?? 0);
 
     return NextResponse.json({ leads, total });
   } catch (error) {
@@ -71,20 +75,18 @@ export async function POST(request: NextRequest) {
     const db = await getDatabase();
     const leadId = generateId('lead_');
 
-    await runAsync(
-      db,
-      `INSERT INTO leads (id, name, phone, email, source, interest_level, status, notes, assigned_to, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [leadId, name, phone, email || null, source, finalInterestLevel, 'new', notes || null, userId, userId]
-    );
-
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'ADD_LEAD', 'lead', leadId, `Added lead: ${name}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: `INSERT INTO leads (id, name, phone, email, source, interest_level, status, notes, assigned_to, created_by, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        params: [leadId, name, phone, email || null, source, finalInterestLevel, 'new', notes || null, userId, userId],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'ADD_LEAD', 'lead', leadId, `Added lead: ${name}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ id: leadId }, { status: 201 });
   } catch (error) {

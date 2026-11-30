@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync, type BatchStatement } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthContext } from '@/app/lib/api-utils';
+import { getAuthContext, invalidateAuthCacheForUser } from '@/app/lib/api-utils';
 
 export async function PUT(
   request: NextRequest,
@@ -28,38 +28,44 @@ export async function PUT(
       return NextResponse.json({ error: 'Staff member not found' }, { status: 404 });
     }
 
+    const writeStatements: BatchStatement[] = [];
+    let trainerUserIdToInvalidate: string | null = null;
+
     // Sync credentials and profile if they are a trainer
     if (staff.role === 'trainer' && staff.email) {
-      const trainerUser = await getAsync(db, 'SELECT id FROM users WHERE email = ? COLLATE NOCASE', [staff.email]);
+      const trainerUser = await getAsync(db, 'SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [staff.email]);
       if (trainerUser) {
+        trainerUserIdToInvalidate = trainerUser.id;
         // If email has changed, verify the new email is not already in use
         if (email && email.toLowerCase() !== staff.email.toLowerCase()) {
           const existingUser = await getAsync(
             db,
-            'SELECT id FROM users WHERE email = ? COLLATE NOCASE AND id != ?',
+            'SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?',
             [email, trainerUser.id]
           );
           if (existingUser) {
             return NextResponse.json({ error: 'New email is already in use by another user account' }, { status: 400 });
           }
-          await runAsync(db, 'UPDATE users SET email = ? WHERE id = ?', [email, trainerUser.id]);
+          writeStatements.push({
+            sql: 'UPDATE users SET email = ? WHERE id = ?',
+            params: [email, trainerUser.id],
+          });
         }
 
         // Update user profile details
-        await runAsync(
-          db,
-          `UPDATE user_profiles SET 
-             name = COALESCE(?, name),
-             phone = COALESCE(?, phone),
-             is_active = COALESCE(?, is_active)
-           WHERE user_id = ?`,
-          [
+        writeStatements.push({
+          sql: `UPDATE user_profiles SET 
+                  name = COALESCE(?, name),
+                  phone = COALESCE(?, phone),
+                  is_active = COALESCE(?, is_active)
+                WHERE user_id = ?`,
+          params: [
             name !== undefined ? name : null,
             phone !== undefined ? phone : null,
             isActive !== undefined ? (isActive ? 1 : 0) : null,
             trainerUser.id
-          ]
-        );
+          ],
+        });
       }
     }
 
@@ -76,17 +82,25 @@ export async function PUT(
       WHERE id = ?
     `;
 
-    await runAsync(db, updateQuery, [
-      name, role, email, phone, salary, joiningDate,
-      isActive !== undefined ? (isActive ? 1 : 0) : null, notes, id
-    ]);
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'UPDATE_STAFF', 'staff', id, `Updated staff: ${staff.name}`, Date.now()]
+    writeStatements.push(
+      {
+        sql: updateQuery,
+        params: [
+          name, role, email, phone, salary, joiningDate,
+          isActive !== undefined ? (isActive ? 1 : 0) : null, notes, id
+        ],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'UPDATE_STAFF', 'staff', id, `Updated staff: ${staff.name}`, Date.now()],
+      }
     );
+
+    await batchAsync(db, writeStatements);
+    if (trainerUserIdToInvalidate) {
+      invalidateAuthCacheForUser(trainerUserIdToInvalidate);
+    }
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
@@ -117,34 +131,45 @@ export async function DELETE(
       return NextResponse.json({ error: 'Staff member not found' }, { status: 404 });
     }
 
+    const writeStatements: BatchStatement[] = [];
+    let trainerUserIdToInvalidate: string | null = null;
+
     if (staff.is_active === 0) {
       // Inactive staff is deleted permanently from the system
       if (staff.role === 'trainer' && staff.email) {
-        const trainerUser = await getAsync(db, 'SELECT id FROM users WHERE email = ? COLLATE NOCASE', [staff.email]);
+        const trainerUser = await getAsync(db, 'SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [staff.email]);
         if (trainerUser) {
-          await runAsync(db, 'DELETE FROM user_profiles WHERE user_id = ?', [trainerUser.id]);
-          await runAsync(db, 'DELETE FROM users WHERE id = ?', [trainerUser.id]);
+          trainerUserIdToInvalidate = trainerUser.id;
+          writeStatements.push(
+            { sql: 'DELETE FROM user_profiles WHERE user_id = ?', params: [trainerUser.id] },
+            { sql: 'DELETE FROM users WHERE id = ?', params: [trainerUser.id] }
+          );
         }
       }
 
-      await runAsync(db, 'DELETE FROM staff WHERE id = ?', [id]);
-
-      await runAsync(
-        db,
-        `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [generateId('log_'), userId, 'HARD_DELETE_STAFF', 'staff', id, `Permanently deleted inactive staff: ${staff.name}`, Date.now()]
+      writeStatements.push(
+        { sql: 'DELETE FROM staff WHERE id = ?', params: [id] },
+        {
+          sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          params: [generateId('log_'), userId, 'HARD_DELETE_STAFF', 'staff', id, `Permanently deleted inactive staff: ${staff.name}`, Date.now()],
+        }
       );
     } else {
       // Soft delete: deactivate
-      await runAsync(db, 'UPDATE staff SET is_active = ? WHERE id = ?', [0, id]);
-
-      await runAsync(
-        db,
-        `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [generateId('log_'), userId, 'DELETE_STAFF', 'staff', id, `Deactivated staff: ${staff.name}`, Date.now()]
+      writeStatements.push(
+        { sql: 'UPDATE staff SET is_active = ? WHERE id = ?', params: [0, id] },
+        {
+          sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          params: [generateId('log_'), userId, 'DELETE_STAFF', 'staff', id, `Deactivated staff: ${staff.name}`, Date.now()],
+        }
       );
+    }
+
+    await batchAsync(db, writeStatements);
+    if (trainerUserIdToInvalidate) {
+      invalidateAuthCacheForUser(trainerUserIdToInvalidate);
     }
 
     return NextResponse.json({ success: true });

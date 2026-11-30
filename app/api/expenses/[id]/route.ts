@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, runAsync, getAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
 import { getAuthContext } from '@/app/lib/api-utils';
 
@@ -41,16 +41,17 @@ export async function PUT(
       WHERE id = ?
     `;
 
-    await runAsync(db, updateQuery, [
-      category, description, amount, expenseDate, paymentMode, receiptNumber, notes, id
+    await batchAsync(db, [
+      {
+        sql: updateQuery,
+        params: [category, description, amount, expenseDate, paymentMode, receiptNumber, notes, id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'UPDATE_EXPENSE', 'expense', id, `Updated expense: ${description}`, Date.now()],
+      },
     ]);
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'UPDATE_EXPENSE', 'expense', id, `Updated expense: ${description}`, Date.now()]
-    );
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -81,14 +82,17 @@ export async function DELETE(
       return NextResponse.json({ error: 'Expense not found' }, { status: 404 });
     }
 
-    await runAsync(db, 'DELETE FROM expenses WHERE id = ?', [id]);
-
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'DELETE_EXPENSE', 'expense', id, `Deleted expense: ${expense.description}`, Date.now()]
-    );
+    await batchAsync(db, [
+      {
+        sql: 'DELETE FROM expenses WHERE id = ?',
+        params: [id],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'DELETE_EXPENSE', 'expense', id, `Deleted expense: ${expense.description}`, Date.now()],
+      },
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {

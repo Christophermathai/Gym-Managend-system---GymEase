@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase, getAsync, runAsync } from '@/db';
+import { getDatabase, getAsync, batchAsync } from '@/db';
 import { generateId } from '@/app/lib/utils';
-import { getAuthContext } from '@/app/lib/api-utils';
+import { getAuthContext, invalidateAuthCacheForUser, isSecureRequest } from '@/app/lib/api-utils';
 import { createToken } from '@/app/lib/auth';
 
 export async function GET(request: NextRequest) {
@@ -14,22 +14,38 @@ export async function GET(request: NextRequest) {
 
     const db = await getDatabase();
 
-    // Get user with profile
-    const user = await getAsync(db, 'SELECT * FROM users WHERE id = ?', [userId]);
-    if (!user) {
+    // Get user with profile in a single JOIN query
+    const row = await getAsync(
+      db,
+      `SELECT u.id, u.email,
+              up.id AS profile_id, up.user_id AS profile_user_id, up.role AS profile_role,
+              up.name AS profile_name, up.phone AS profile_phone, up.is_active AS profile_is_active,
+              up.created_at AS profile_created_at
+       FROM users u
+       LEFT JOIN user_profiles up ON up.user_id = u.id
+       WHERE u.id = ?`,
+      [userId]
+    );
+    if (!row) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const profile = await getAsync(
-      db,
-      'SELECT * FROM user_profiles WHERE user_id = ?',
-      [userId]
-    );
+    const profile = row.profile_id
+      ? {
+          id: row.profile_id,
+          user_id: row.profile_user_id,
+          role: row.profile_role,
+          name: row.profile_name,
+          phone: row.profile_phone,
+          is_active: row.profile_is_active,
+          created_at: row.profile_created_at,
+        }
+      : null;
 
     return NextResponse.json({
-      id: user.id,
-      email: user.email,
-      profile: profile || null,
+      id: row.id,
+      email: row.email,
+      profile,
     });
   } catch (error) {
     console.error('Error fetching user:', error);
@@ -57,34 +73,35 @@ export async function POST(request: NextRequest) {
 
     const db = await getDatabase();
 
-    // Check if profile already exists
-    const existing = await getAsync(
+    // Check existing profile + user email in a single JOIN query
+    const existingRow = await getAsync(
       db,
-      'SELECT id FROM user_profiles WHERE user_id = ?',
+      `SELECT u.email, up.id AS existing_profile_id
+       FROM users u
+       LEFT JOIN user_profiles up ON up.user_id = u.id
+       WHERE u.id = ?`,
       [userId]
     );
 
-    if (existing) {
+    if (existingRow?.existing_profile_id) {
       return NextResponse.json({ error: 'Profile already exists' }, { status: 400 });
     }
 
-    const user = await getAsync(db, 'SELECT email FROM users WHERE id = ?', [userId]);
-
     const profileId = generateId('profile_');
-    await runAsync(
-      db,
-      `INSERT INTO user_profiles (id, user_id, role, name, phone, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-      [profileId, userId, role, name, phone || null, 1]
-    );
+    await batchAsync(db, [
+      {
+        sql: `INSERT INTO user_profiles (id, user_id, role, name, phone, is_active, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+        params: [profileId, userId, role, name, phone || null, 1],
+      },
+      {
+        sql: `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [generateId('log_'), userId, 'CREATE_USER_PROFILE', 'userProfile', profileId, `Created profile for ${name}`, Date.now()],
+      },
+    ]);
 
-    // Log action
-    await runAsync(
-      db,
-      `INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, details, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [generateId('log_'), userId, 'CREATE_USER_PROFILE', 'userProfile', profileId, `Created profile for ${name}`, Date.now()]
-    );
+    invalidateAuthCacheForUser(userId);
 
     const response = NextResponse.json({
       id: profileId,
@@ -95,11 +112,11 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
 
     // Refresh HttpOnly JWT cookie so token role matches the newly created profile
-    if (user?.email) {
-      const refreshedToken = createToken(userId, user.email, role);
+    if (existingRow?.email) {
+      const refreshedToken = createToken(userId, existingRow.email, role);
       response.cookies.set('token', refreshedToken, {
         httpOnly: true,
-        secure: false, // Must be false for local HTTP (Electron 127.0.0.1)
+        secure: isSecureRequest(request),
         sameSite: 'strict',
         maxAge: 7 * 24 * 60 * 60,
       });

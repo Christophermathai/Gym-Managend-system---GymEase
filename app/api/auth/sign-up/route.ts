@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
         // Check if user already exists
         const existingUser = await getAsync(
             db,
-            'SELECT id FROM users WHERE email = ?',
+            'SELECT id FROM users WHERE LOWER(email) = LOWER(?)',
             [email]
         );
 

@@ -10,21 +10,22 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+
   "observability": {
     "logs": {
       "enabled": true,
-      "invocation_logs": true,
-      "persist": true
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false
     }
   },
-  // Option A (Recommended): Set your Neon connection string via secret:
-  //   npx wrangler secret put DATABASE_URL
-  // Option B: Bind a permanent KV namespace so the first-run Database Setup UI
-  // can save the encrypted Neon connection string across all devices:
-  // , "kv_namespaces": [
-  //   {
-  //     "binding": "GYMEASE_CONFIG",
-  //     "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
-  //   }
-  // ]
+  // Automatically provisions a permanent KV namespace on Cloudflare deploy (Wrangler v4)
+  // so the first-run Database Setup UI can persist the encrypted Neon connection string.
+  // You can still override this at any time by setting a DATABASE_URL Worker secret.
+  "kv_namespaces": [
+    {
+      "binding": "GYMEASE_CONFIG"
+    }
+  ]
 }

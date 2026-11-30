@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gymease-app",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2024-12-30",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true
+    }
+  },
+  // Option A (Recommended): Set your Neon connection string via secret:
+  //   npx wrangler secret put DATABASE_URL
+  // Option B: Bind a permanent KV namespace so the first-run Database Setup UI
+  // can save the encrypted Neon connection string across all devices:
+  // , "kv_namespaces": [
+  //   {
+  //     "binding": "GYMEASE_CONFIG",
+  //     "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+  //   }
+  // ]
+}

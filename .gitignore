@@ -11,6 +11,12 @@ node_modules/
 dist/
 out/
 .win-unpacked/
+.open-next/
+.wrangler/
+
+# Local runtime DB config files (encrypted secrets)
+.gymease-db.json
+db-config.json
 
 
 # Electron
@@ -22,3 +28,9 @@ out/
 migration_scripts/
 ANDROID_DESIGN_GUIDE.md
 ANDROID_README.md
+
+# Local agent workspace configs (contains MCP API keys)
+.agents/
+
+# TypeScript incremental build info
+tsconfig.tsbuildinfo

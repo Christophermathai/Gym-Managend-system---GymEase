@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  serverExternalPackages: ['better-sqlite3', 'bcryptjs'],
+  serverExternalPackages: ['better-sqlite3', 'bcryptjs', 'ws'],
   async headers() {
     return [
       {
@@ -44,5 +44,14 @@ const nextConfig: NextConfig = {
     ];
   },
 };
+
+// Enable Cloudflare local bindings during explicit OpenNext dev sessions only (not Electron)
+if (process.env.OPENNEXT_DEV === '1' && process.env.GYMEASE_RUNTIME !== 'electron') {
+  import('@opennextjs/cloudflare')
+    .then(({ initOpenNextCloudflareForDev }) => initOpenNextCloudflareForDev())
+    .catch(() => {
+      // Ignore if OpenNext dev bridge is unavailable
+    });
+}
 
 export default nextConfig;

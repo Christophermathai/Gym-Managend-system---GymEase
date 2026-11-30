@@ -315,11 +315,14 @@ function PlanModal({
   loadingLabel?: string;
 }) {
   return (
-    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
-      <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg shadow-2xl p-4 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
-        <h3 className="text-lg sm:text-xl font-bold mb-5 sm:mb-6 text-industrial-50 border-b border-obsidian-700 pb-2">{title}</h3>
+    <div className="fixed inset-0 bg-obsidian-900/80 flex items-end md:items-center justify-center z-50 backdrop-blur-sm p-0 md:p-4">
+      <div className="bg-obsidian-800 border-t md:border border-obsidian-600 rounded-t-2xl md:rounded-lg shadow-2xl w-full max-w-md max-h-[92dvh] md:max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="shrink-0 px-4 pt-2.5 pb-3 md:px-6 md:pt-6 md:pb-2 border-b border-obsidian-700">
+          <div className="md:hidden w-10 h-1 bg-obsidian-600 rounded-full mx-auto mb-2.5" />
+          <h3 className="text-lg sm:text-xl font-bold text-industrial-50">{title}</h3>
+        </div>
 
-        <div className="space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 md:px-6 md:py-5 space-y-3.5 md:space-y-4 custom-scrollbar">
           <div>
             <label className="block text-xs font-bold text-industrial-400 uppercase mb-1">Name</label>
             <input
@@ -331,7 +334,7 @@ function PlanModal({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <div>
               <label className="block text-xs font-bold text-industrial-400 uppercase mb-1">Duration (mo)</label>
               <input
@@ -355,7 +358,7 @@ function PlanModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <div>
               <label className="block text-xs font-bold text-industrial-400 uppercase mb-1">Admission Fee</label>
               <input
@@ -401,7 +404,7 @@ function PlanModal({
             />
           </div>
 
-          <div className="grid gap-3 pt-2">
+          <div className="grid gap-2.5 md:gap-3 pt-1">
             <label className="flex items-center space-x-3 cursor-pointer p-2 bg-obsidian-900/50 border border-obsidian-600 rounded hover:border-electric-500 transition-colors">
               <div className="relative">
                 <input
@@ -428,7 +431,7 @@ function PlanModal({
               <span className="text-sm font-bold text-industrial-300 uppercase tracking-widest">Couple Package Plan</span>
             </label>
 
-            <label className="flex items-center space-x-3 cursor-pointer p-2 bg-obsidian-900/50 border border-obsidian-600 rounded hover:border-green-500 transition-colors mt-2">
+            <label className="flex items-center space-x-3 cursor-pointer p-2 bg-obsidian-900/50 border border-obsidian-600 rounded hover:border-green-500 transition-colors">
               <div className="relative">
                 <input
                   type="checkbox"
@@ -443,12 +446,12 @@ function PlanModal({
           </div>
         </div>
 
-        <div className="mt-8 pt-4 border-t border-obsidian-700 flex justify-end space-x-3">
+        <div className="shrink-0 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6 md:py-4 border-t border-obsidian-700 bg-obsidian-800 flex justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 md:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded hover:text-industrial-50 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             CANCEL
           </button>
@@ -456,7 +459,7 @@ function PlanModal({
             type="button"
             onClick={onSave}
             disabled={submitting}
-            className="px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+            className="flex-1 md:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 bg-electric-500 text-white rounded hover:bg-electric-600 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {submitting ? (
               <>

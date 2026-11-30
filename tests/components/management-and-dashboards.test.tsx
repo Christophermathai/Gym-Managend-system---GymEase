@@ -178,4 +178,202 @@ describe('Management Views, Dashboards & Navigation', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /DELETE/i })[0]);
     expect(screen.getByText('Delete Fee Plan?')).toBeInTheDocument();
   });
+
+  it('MemberDetail mobile view switches between Overview and Payments tabs, copies phone, clears balance, and opens payment toggle confirmation', async () => {
+    const onClose = vi.fn();
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const now = Date.now();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/members/m_mobile')) {
+        return new Response(
+          JSON.stringify({
+            member: {
+              id: 'm_mobile',
+              name: 'Aarav Sharma',
+              phone: '9876543210',
+              email: 'aarav@example.com',
+              gender: 'male',
+              blood_group: 'B+',
+              is_active: true,
+              created_at: now - 86400_000 * 30,
+            },
+            subscription: {
+              id: 'sub_1',
+              member_id: 'm_mobile',
+              fee_plan_id: 'fp_1',
+              start_date: now - 86400_000 * 10,
+              end_date: now + 86400_000 * 20,
+              status: 'active',
+              plan_name: 'Gold Quarterly',
+              duration: 3,
+              monthly_fee: 2000,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/payments') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'pay_1',
+              member_id: 'm_mobile',
+              subscription_id: 'sub_1',
+              amount: 1500,
+              amount_due: 2000,
+              balance: 500,
+              status: 'partial',
+              payment_type: 'subscription',
+              payment_mode: 'upi',
+              transaction_id: 'TXN12345',
+              payment_date: now - 86400_000,
+              notes: 'First installment',
+              is_active: 1,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/payments') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ success: true }), { status: 201 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemberDetail memberId="m_mobile" onClose={onClose} />);
+
+    await waitFor(() => expect(screen.getByText('MEMBER DOSSIER')).toBeInTheDocument());
+    expect(screen.getAllByText('Aarav Sharma').length).toBeGreaterThan(0);
+
+    // Copy Phone button
+    fireEvent.click(screen.getByRole('button', { name: /Copy Phone/i }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('9876543210'));
+
+    // Switch to Payments tab in mobile view
+    const paymentsTab = screen.getByRole('tab', { name: /Payments/i });
+    fireEvent.click(paymentsTab);
+    expect(paymentsTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(/TXN: TXN12345/)).toBeInTheDocument();
+
+    // Open payment toggle confirmation from mobile receipt card
+    fireEvent.click(screen.getByRole('button', { name: /Remove from Totals/i }));
+    expect(screen.getByText('Remove Payment?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CANCEL' }));
+
+    // Switch back to Overview and trigger Clear Balance
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Clear Balance/i })[0]);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/payments', expect.objectContaining({ method: 'POST' }))
+    );
+  });
+
+  it('Reports generates report data and toggles between mobile Cards and Table views cleanly', async () => {
+    const now = Date.now();
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          type: 'members',
+          generatedAt: now,
+          summary: { total: 1, active: 1, inactive: 0, withActiveSubscription: 1 },
+          data: [
+            {
+              member_id: 'GM101',
+              name: 'Neha Verma',
+              phone: '9988776655',
+              email: 'neha@example.com',
+              gender: 'female',
+              admission_date: now,
+              is_active: 1,
+              plan_name: 'Annual Pro',
+              end_date: now + 86400_000 * 100,
+              subscription_status: 'active',
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<Reports />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'GENERATE' }));
+
+    await waitFor(() => expect(screen.getAllByText('Neha Verma').length).toBeGreaterThan(0));
+    expect(screen.getByRole('button', { name: /CSV/i })).toBeInTheDocument();
+
+    const cardsBtn = screen.getByRole('button', { name: /Cards/i });
+    const tableBtn = screen.getByRole('button', { name: /Table/i });
+    expect(cardsBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(tableBtn);
+    expect(tableBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Swipe horizontally/i)).toBeInTheDocument();
+  });
+
+  it('GymSettings hides Check for Updates on web/Cloudflare deployments and shows it on Electron', async () => {
+    const fetchWeb = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/settings')) {
+        return new Response(
+          JSON.stringify({ gym_name: 'Cloud Gym', whatsapp_mode: 'manual', api_key: '', available_credits: 0 }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/database/config')) {
+        return new Response(
+          JSON.stringify({ runtime: 'web', provider: 'neon', isLockedByEnv: true, maskedConnectionString: 'postgres://***' }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchWeb);
+
+    render(
+      <ThemeProvider>
+        <GymSettings />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue('Cloud Gym')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Check for Updates/i })).not.toBeInTheDocument();
+
+    cleanup();
+
+    const fetchElectron = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/settings')) {
+        return new Response(
+          JSON.stringify({ gym_name: 'Desktop Gym', whatsapp_mode: 'manual', api_key: '', available_credits: 0 }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/database/config')) {
+        return new Response(
+          JSON.stringify({ runtime: 'electron', provider: 'sqlite', isLockedByEnv: false, maskedConnectionString: null }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchElectron);
+
+    render(
+      <ThemeProvider>
+        <GymSettings />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue('Desktop Gym')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Check for Updates/i })).toBeInTheDocument();
+  });
 });

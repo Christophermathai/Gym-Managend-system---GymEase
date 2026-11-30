@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { formatCurrency, formatDate } from '@/app/lib/utils';
 import { toast } from 'sonner';
 import { AnimatePresence } from 'framer-motion';
+import { Download, LayoutGrid, Table as TableIcon } from 'lucide-react';
 
 
 type ReportType = 'members' | 'payments' | 'expenses' | 'summary' | 'expiring';
@@ -181,6 +182,36 @@ function printReport(result: ReportResult, columns: typeof COLUMNS[ReportType]) 
     };
 }
 
+function escapeCsvCell(value: unknown): string {
+    const str = String(value ?? '').replace(/\r?\n/g, ' ');
+    if (/[",]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+}
+
+function downloadCsv(result: ReportResult, columns: typeof COLUMNS[ReportType]) {
+    if (result.type === 'summary' || result.data.length === 0) return;
+    const header = columns.map(c => escapeCsvCell(c.label)).join(',');
+    const rows = result.data.map(row =>
+        columns.map(c => {
+            const formatted = c.format ? c.format(row[c.key]) : (row[c.key] ?? '');
+            return escapeCsvCell(formatted);
+        }).join(',')
+    );
+    const csv = [header, ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date(result.generatedAt).toISOString().split('T')[0];
+    link.href = url;
+    link.setAttribute('download', `gymease-${result.type}-report-${dateStamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
 // ─── Column definitions per report type ────────────────────────────────────────
 
 const COLUMNS: Record<ReportType, { key: string; label: string; format?: (v: any) => string }[]> = {
@@ -344,6 +375,7 @@ export function Reports() {
     const [days, setDays] = useState(7);
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState<ReportResult | null>(null);
+    const [mobileView, setMobileView] = useState<'cards' | 'table'>('cards');
 
     const generateReport = async () => {
         setLoading(true);
@@ -461,12 +493,25 @@ export function Reports() {
                                 {!loading && 'GENERATE'}
                             </button>
                             {result && (
-                                <button
-                                    onClick={() => printReport(result, columns)}
-                                    className="w-full bg-obsidian-700 hover:bg-obsidian-600 hover:text-industrial-50 text-industrial-300 border border-obsidian-600 font-bold text-[10px] uppercase tracking-widest py-2 px-4 rounded transition-colors flex items-center justify-center gap-2"
-                                >
-                                    PRINT
-                                </button>
+                                <div className="w-full flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => printReport(result, columns)}
+                                        className="flex-1 bg-obsidian-700 hover:bg-obsidian-600 hover:text-industrial-50 text-industrial-300 border border-obsidian-600 font-bold text-[10px] uppercase tracking-widest py-2 px-3 rounded transition-colors flex items-center justify-center gap-1.5"
+                                    >
+                                        PRINT
+                                    </button>
+                                    {result.type !== 'summary' && result.data.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => downloadCsv(result, columns)}
+                                            className="flex-1 bg-obsidian-700 hover:bg-obsidian-600 hover:text-industrial-50 text-industrial-300 border border-obsidian-600 font-bold text-[10px] uppercase tracking-widest py-2 px-3 rounded transition-colors flex items-center justify-center gap-1.5"
+                                        >
+                                            <Download className="w-3.5 h-3.5 shrink-0" />
+                                            CSV
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>
@@ -492,46 +537,304 @@ export function Reports() {
                     {/* Summary cards */}
                     <SummaryCards result={result} />
 
-                    {/* Data table */}
+                    {/* Data table / mobile cards */}
                     {result.type !== 'summary' && (
                         result.data.length === 0 ? (
                             <div className="text-center py-12 border border-obsidian-700 border-dashed rounded mt-4">
                                 <p className="text-industrial-500 font-mono text-[10px] font-bold uppercase tracking-widest">[ SYSTEM: NO DATA FOUND FOR THIS PERIOD ]</p>
                             </div>
                         ) : (
-                            <div className="bg-obsidian-800 border border-obsidian-600 rounded shadow-sm overflow-hidden">
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                        <thead>
-                                            <tr className="bg-obsidian-900 border-b border-obsidian-700">
-                                                {columns.map(col => (
-                                                    <th key={col.key} className="text-left font-bold text-[10px] text-industrial-400 uppercase tracking-widest px-4 py-3 whitespace-nowrap">
-                                                        {col.label}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-obsidian-700/50">
-                                            {result.data.map((row, i) => (
-                                                <tr key={i} className="hover:bg-obsidian-700/30 transition-colors">
+                            <>
+                                {/* Mobile Responsive View (< 768px) */}
+                                <div className="md:hidden space-y-3">
+                                    <div className="flex items-center justify-between gap-2 bg-obsidian-800 border border-obsidian-600 rounded-lg px-3 py-2">
+                                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-industrial-400">
+                                            {result.data.length} record{result.data.length !== 1 ? 's' : ''}
+                                        </span>
+                                        <div role="group" aria-label="Mobile report layout" className="flex items-center gap-1 bg-obsidian-900 border border-obsidian-700 p-0.5 rounded-md">
+                                            <button
+                                                type="button"
+                                                onClick={() => setMobileView('cards')}
+                                                aria-pressed={mobileView === 'cards'}
+                                                className={`min-h-[36px] px-2.5 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors ${
+                                                    mobileView === 'cards'
+                                                        ? 'bg-obsidian-800 text-industrial-50 border border-obsidian-600'
+                                                        : 'text-industrial-400 hover:text-industrial-200 border border-transparent'
+                                                }`}
+                                            >
+                                                <LayoutGrid className="w-3.5 h-3.5" />
+                                                Cards
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMobileView('table')}
+                                                aria-pressed={mobileView === 'table'}
+                                                className={`min-h-[36px] px-2.5 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors ${
+                                                    mobileView === 'table'
+                                                        ? 'bg-obsidian-800 text-industrial-50 border border-obsidian-600'
+                                                        : 'text-industrial-400 hover:text-industrial-200 border border-transparent'
+                                                }`}
+                                            >
+                                                <TableIcon className="w-3.5 h-3.5" />
+                                                Table
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {mobileView === 'cards' ? (
+                                        <div className="space-y-3">
+                                            {result.data.map((row, i) => {
+                                                if (result.type === 'members') {
+                                                    const isActive = Boolean(row.is_active);
+                                                    return (
+                                                        <div key={i} className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-3.5 space-y-2.5">
+                                                            <div className="flex items-start justify-between gap-2 min-w-0">
+                                                                <div className="min-w-0">
+                                                                    <p className="text-sm font-bold text-industrial-50 break-words">{row.name || '—'}</p>
+                                                                    <p className="text-[11px] font-mono text-electric-500 mt-0.5">{row.member_id || '—'}</p>
+                                                                </div>
+                                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
+                                                                    isActive
+                                                                        ? 'bg-green-500/10 border-green-500/30 text-green-500'
+                                                                        : 'bg-red-500/10 border-red-500/30 text-red-500'
+                                                                }`}>
+                                                                    {isActive ? 'Active' : 'Inactive'}
+                                                                </span>
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-obsidian-700/70 text-xs">
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Phone</p>
+                                                                    <p className="font-mono text-industrial-200 truncate">{row.phone || '—'}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Plan</p>
+                                                                    <p className="text-industrial-200 font-medium truncate">{row.plan_name || '—'}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Admission</p>
+                                                                    <p className="font-mono text-industrial-300 truncate">{formatDate(row.admission_date)}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Sub. Ends</p>
+                                                                    <p className="font-mono text-industrial-300 truncate">{row.end_date ? formatDate(row.end_date) : '—'}</p>
+                                                                </div>
+                                                            </div>
+                                                            {row.email && (
+                                                                <p className="text-[11px] font-mono text-industrial-400 break-all pt-1 border-t border-obsidian-700/50">
+                                                                    {row.email}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                }
+
+                                                if (result.type === 'payments') {
+                                                    return (
+                                                        <div key={i} className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-3.5 space-y-2.5">
+                                                            <div className="flex items-start justify-between gap-2 min-w-0">
+                                                                <div className="min-w-0">
+                                                                    <p className="text-sm font-bold text-industrial-50 break-words">{row.member_name || '—'}</p>
+                                                                    <p className="text-[11px] font-mono text-industrial-400 mt-0.5">{row.member_display_id || '—'}</p>
+                                                                </div>
+                                                                <span className="text-base font-mono font-bold text-green-500 tabular-nums shrink-0">
+                                                                    {formatCurrency(Number(row.amount || 0))}
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                <span className="px-2 py-0.5 bg-obsidian-900 border border-obsidian-600 text-industrial-200 text-[10px] font-mono font-semibold uppercase rounded">
+                                                                    {row.payment_type || '—'}
+                                                                </span>
+                                                                <span className="px-2 py-0.5 bg-obsidian-900 border border-obsidian-600 text-industrial-200 text-[10px] font-mono font-semibold uppercase rounded">
+                                                                    {row.payment_mode || '—'}
+                                                                </span>
+                                                                <span className={`px-2 py-0.5 border text-[10px] font-mono font-bold uppercase rounded ${
+                                                                    row.status === 'partial'
+                                                                        ? 'bg-orange-500/10 border-orange-500/30 text-orange-400'
+                                                                        : 'bg-green-500/10 border-green-500/30 text-green-500'
+                                                                }`}>
+                                                                    {row.status || 'completed'}
+                                                                </span>
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-obsidian-700/70 text-xs">
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Date</p>
+                                                                    <p className="font-mono text-industrial-200 truncate">{formatDate(row.payment_date)}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Phone</p>
+                                                                    <p className="font-mono text-industrial-300 truncate">{row.member_phone || '—'}</p>
+                                                                </div>
+                                                            </div>
+                                                            {(row.transaction_id || row.notes) && (
+                                                                <div className="space-y-1 pt-1 border-t border-obsidian-700/50 text-[11px]">
+                                                                    {row.transaction_id && <p className="font-mono text-industrial-400 break-all">TXN: {row.transaction_id}</p>}
+                                                                    {row.notes && <p className="text-industrial-300 break-words">{row.notes}</p>}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                }
+
+                                                if (result.type === 'expenses') {
+                                                    return (
+                                                        <div key={i} className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-3.5 space-y-2.5">
+                                                            <div className="flex items-start justify-between gap-2">
+                                                                <span className="px-2 py-0.5 bg-obsidian-900 border border-obsidian-600 text-industrial-200 text-[10px] font-mono font-bold uppercase rounded">
+                                                                    {row.category || 'expense'}
+                                                                </span>
+                                                                <span className="text-base font-mono font-bold text-red-500 tabular-nums shrink-0">
+                                                                    {formatCurrency(Number(row.amount || 0))}
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-sm font-semibold text-industrial-50 break-words">{row.description || '—'}</p>
+                                                            <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-obsidian-700/70 text-xs">
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Date</p>
+                                                                    <p className="font-mono text-industrial-200 truncate">{formatDate(row.expense_date)}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Mode</p>
+                                                                    <p className="font-mono text-industrial-300 uppercase truncate">{row.payment_mode || '—'}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Recorded By</p>
+                                                                    <p className="text-industrial-300 truncate">{row.recorded_by_name || '—'}</p>
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-mono uppercase text-industrial-400">Receipt #</p>
+                                                                    <p className="font-mono text-industrial-300 truncate">{row.receipt_number || '—'}</p>
+                                                                </div>
+                                                            </div>
+                                                            {row.notes && (
+                                                                <p className="text-[11px] text-industrial-300 break-words pt-1 border-t border-obsidian-700/50">
+                                                                    {row.notes}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                }
+
+                                                // expiring
+                                                const daysLeft = Number(row.days_remaining ?? 0);
+                                                return (
+                                                    <div key={i} className="bg-obsidian-800 border border-obsidian-600 rounded-lg p-3.5 space-y-2.5">
+                                                        <div className="flex items-start justify-between gap-2 min-w-0">
+                                                            <div className="min-w-0">
+                                                                <p className="text-sm font-bold text-industrial-50 break-words">{row.name || '—'}</p>
+                                                                <p className="text-[11px] font-mono text-industrial-400 mt-0.5">{row.member_id || '—'}</p>
+                                                            </div>
+                                                            <span className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold uppercase shrink-0 ${
+                                                                daysLeft <= 3
+                                                                    ? 'bg-red-500/10 border-red-500/30 text-red-500'
+                                                                    : daysLeft <= 7
+                                                                        ? 'bg-steelgold-500/10 border-steelgold-500/30 text-steelgold-500'
+                                                                        : 'bg-green-500/10 border-green-500/30 text-green-500'
+                                                            }`}>
+                                                                {daysLeft} day{daysLeft !== 1 ? 's' : ''} left
+                                                            </span>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-obsidian-700/70 text-xs">
+                                                            <div className="min-w-0">
+                                                                <p className="text-[10px] font-mono uppercase text-industrial-400">Plan</p>
+                                                                <p className="text-steelgold-500 font-semibold truncate">{row.plan_name || '—'}</p>
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="text-[10px] font-mono uppercase text-industrial-400">Monthly Fee</p>
+                                                                <p className="font-mono text-industrial-200 truncate">{formatCurrency(Number(row.monthly_fee || 0))}</p>
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="text-[10px] font-mono uppercase text-industrial-400">Expiry Date</p>
+                                                                <p className="font-mono text-industrial-300 truncate">{formatDate(row.end_date)}</p>
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="text-[10px] font-mono uppercase text-industrial-400">Phone</p>
+                                                                <p className="font-mono text-industrial-300 truncate">{row.phone || '—'}</p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-1.5">
+                                            <p className="text-[10px] font-mono uppercase tracking-wider text-industrial-400 text-right">
+                                                Swipe horizontally →
+                                            </p>
+                                            <div className="bg-obsidian-800 border border-obsidian-600 rounded-lg overflow-hidden">
+                                                <div className="overflow-x-auto">
+                                                    <table className="w-full text-xs">
+                                                        <thead>
+                                                            <tr className="bg-obsidian-900 border-b border-obsidian-700">
+                                                                {columns.map((col, colIdx) => (
+                                                                    <th
+                                                                        key={col.key}
+                                                                        className={`text-left font-bold text-[10px] text-industrial-400 uppercase tracking-wider px-3 py-2.5 whitespace-nowrap ${
+                                                                            colIdx === 0 ? 'sticky left-0 z-10 bg-obsidian-900 border-r border-obsidian-700' : ''
+                                                                        }`}
+                                                                    >
+                                                                        {col.label}
+                                                                    </th>
+                                                                ))}
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody className="divide-y divide-obsidian-700/50">
+                                                            {result.data.map((row, i) => (
+                                                                <tr key={i}>
+                                                                    {columns.map((col, colIdx) => (
+                                                                        <td
+                                                                            key={col.key}
+                                                                            className={`px-3 py-2.5 text-industrial-100 whitespace-nowrap ${
+                                                                                colIdx === 0 ? 'sticky left-0 z-10 bg-obsidian-800 font-semibold border-r border-obsidian-700/70' : ''
+                                                                            }`}
+                                                                        >
+                                                                            {col.format ? col.format(row[col.key]) : (row[col.key] ?? '—')}
+                                                                        </td>
+                                                                    ))}
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Desktop Table (>= 768px — untouched) */}
+                                <div className="hidden md:block bg-obsidian-800 border border-obsidian-600 rounded shadow-sm overflow-hidden">
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-sm">
+                                            <thead>
+                                                <tr className="bg-obsidian-900 border-b border-obsidian-700">
                                                     {columns.map(col => (
-                                                        <td key={col.key} className="px-4 py-3 text-industrial-50 whitespace-nowrap">
-                                                            {col.format ? col.format(row[col.key]) : (row[col.key] ?? '—')}
-                                                        </td>
+                                                        <th key={col.key} className="text-left font-bold text-[10px] text-industrial-400 uppercase tracking-widest px-4 py-3 whitespace-nowrap">
+                                                            {col.label}
+                                                        </th>
                                                     ))}
                                                 </tr>
-                                            ))}
-                                        </tbody>
-                                        <tfoot>
-                                            <tr className="bg-obsidian-900 border-t border-obsidian-700">
-                                                <td className="px-4 py-2 font-bold text-[10px] text-industrial-400 uppercase tracking-widest" colSpan={columns.length}>
-                                                    [ {result.data.length} RECORD{result.data.length !== 1 ? 'S' : ''} EXPORTED ]
-                                                </td>
-                                            </tr>
-                                        </tfoot>
-                                    </table>
+                                            </thead>
+                                            <tbody className="divide-y divide-obsidian-700/50">
+                                                {result.data.map((row, i) => (
+                                                    <tr key={i} className="hover:bg-obsidian-700/30 transition-colors">
+                                                        {columns.map(col => (
+                                                            <td key={col.key} className="px-4 py-3 text-industrial-50 whitespace-nowrap">
+                                                                {col.format ? col.format(row[col.key]) : (row[col.key] ?? '—')}
+                                                            </td>
+                                                        ))}
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                            <tfoot>
+                                                <tr className="bg-obsidian-900 border-t border-obsidian-700">
+                                                    <td className="px-4 py-2 font-bold text-[10px] text-industrial-400 uppercase tracking-widest" colSpan={columns.length}>
+                                                        [ {result.data.length} RECORD{result.data.length !== 1 ? 'S' : ''} EXPORTED ]
+                                                    </td>
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
                                 </div>
-                            </div>
+                            </>
                         )
                     )}
                 </div>

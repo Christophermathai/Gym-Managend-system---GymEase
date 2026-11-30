@@ -1,6 +1,7 @@
 'use client';
 
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { useEffect, useRef, useState } from 'react';
+import { PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { motion } from 'framer-motion';
 
 interface PaymentChartProps {
@@ -10,6 +11,41 @@ interface PaymentChartProps {
 }
 
 export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: PaymentChartProps) {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const [chartSize, setChartSize] = useState<{ width: number; height: number }>({
+        width: 0,
+        height: 0,
+    });
+
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return;
+
+        const updateSize = (rawWidth: number, rawHeight: number) => {
+            const width = Math.round(rawWidth);
+            const height = Math.round(rawHeight);
+            if (width > 0 && height > 0) {
+                setChartSize((prev) =>
+                    prev.width === width && prev.height === height ? prev : { width, height }
+                );
+            }
+        };
+
+        const rect = el.getBoundingClientRect();
+        updateSize(rect.width, rect.height);
+
+        if (typeof ResizeObserver === 'undefined') return;
+
+        const observer = new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            updateSize(entry.contentRect.width, entry.contentRect.height);
+        });
+        observer.observe(el);
+
+        return () => observer.disconnect();
+    }, []);
+
     const data = [
         { name: 'Paid Fees', value: paidCount, color: '#10b981' }, // green-500
         { name: 'Unpaid Fees', value: unpaidCount, color: '#ef4444' }, // red-500
@@ -31,9 +67,13 @@ export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: Payme
             transition={{ duration: 0.5 }}
             className="w-full flex flex-col md:flex-row items-center gap-4 sm:gap-6"
         >
-            <div className="w-full md:w-1/2 h-[230px] sm:h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                    <PieChart margin={{ top: 12, right: 0, left: 0, bottom: 0 }}>
+            <div ref={containerRef} className="w-full md:w-1/2 h-[230px] sm:h-[280px] min-w-0">
+                {chartSize.width > 0 && chartSize.height > 0 && (
+                    <PieChart
+                        width={chartSize.width}
+                        height={chartSize.height}
+                        margin={{ top: 12, right: 0, left: 0, bottom: 0 }}
+                    >
                         <Pie
                             data={data}
                             cx="50%"
@@ -67,7 +107,7 @@ export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: Payme
                             iconType="circle"
                             content={({ payload }) => (
                                 <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 mb-2">
-                                    {payload?.map((entry: any, index: number) => (
+                                    {payload?.map((entry: { color?: string; value?: string }, index: number) => (
                                         <div key={`legend-${index}`} className="flex items-center gap-1.5">
                                             <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
                                             <span className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest font-mono">
@@ -79,7 +119,7 @@ export function PaymentChart({ paidCount, unpaidCount, partialCount = 0 }: Payme
                             )}
                         />
                     </PieChart>
-                </ResponsiveContainer>
+                )}
             </div>
 
             <div className="w-full md:w-1/2 space-y-3 sm:space-y-4">

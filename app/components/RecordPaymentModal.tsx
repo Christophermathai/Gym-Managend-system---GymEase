@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { toast } from 'sonner';
-import { X } from 'lucide-react';
+import { X, ChevronDown, ChevronUp } from 'lucide-react';
 import { fetchCachedFeePlans, fetchCachedSettings } from '@/app/lib/clientCache';
 
 interface RecordPaymentModalProps {
@@ -60,6 +60,8 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
   const [showMemberDropdown, setShowMemberDropdown] = useState(false);
   const [partnerSearchTerm, setPartnerSearchTerm] = useState('');
   const [showPartnerDropdown, setShowPartnerDropdown] = useState(false);
+  const [mobileStep, setMobileStep] = useState<1 | 2>(1);
+  const [showOptionalFields, setShowOptionalFields] = useState(false);
 
   const monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -212,6 +214,8 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
     setShowMemberDropdown(false);
     setPartnerSearchTerm('');
     setShowPartnerDropdown(false);
+    setMobileStep(1);
+    setShowOptionalFields(false);
   };
 
   // Helper calculations for automatic start day and date ranges
@@ -373,21 +377,59 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
   const isPartial = amountDueNum > 0 && amountPaidNum < amountDueNum && amountPaidNum > 0;
 
   return (
-    <div className="fixed inset-0 bg-obsidian-900/80 flex items-center justify-center z-50 backdrop-blur-sm p-3 sm:p-4">
-      <div className="bg-obsidian-800 border border-obsidian-600 rounded-xl shadow-2xl p-4 sm:p-6 w-full max-w-[56rem] max-h-[92dvh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-4 sm:mb-6 pb-3 sm:pb-4 border-b border-obsidian-700">
-          <h3 className="text-lg sm:text-xl font-bold text-industrial-50 uppercase tracking-tight">Record Payment</h3>
-          <button
-            onClick={handleClose}
-            className="p-2 hover:bg-obsidian-700 rounded-lg transition-colors group"
-          >
-            <X className="w-5 h-5 text-obsidian-400 group-hover:text-industrial-50" />
-          </button>
+    <div className="fixed inset-0 bg-obsidian-900/80 flex items-end md:items-center justify-center z-50 backdrop-blur-sm p-0 md:p-4">
+      <div className="bg-obsidian-800 border-t md:border border-obsidian-600 rounded-t-2xl md:rounded-xl shadow-2xl w-full max-w-[56rem] h-[92dvh] md:h-auto max-h-[92dvh] flex flex-col overflow-hidden">
+        {/* Sticky Header */}
+        <div className="shrink-0 px-4 pt-2.5 pb-3 md:px-6 md:pt-6 md:pb-4 border-b border-obsidian-700 bg-obsidian-800">
+          <div className="md:hidden w-10 h-1 bg-obsidian-600 rounded-full mx-auto mb-2.5" />
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg sm:text-xl font-bold text-industrial-50 uppercase tracking-tight">Record Payment</h3>
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Close modal"
+              className="p-2 hover:bg-obsidian-700 rounded-lg transition-colors group"
+            >
+              <X className="w-5 h-5 text-obsidian-400 group-hover:text-industrial-50" />
+            </button>
+          </div>
+
+          {/* Mobile 2-Step Segmented Control */}
+          <div className="md:hidden grid grid-cols-2 gap-1 p-1 mt-3 bg-obsidian-900 border border-obsidian-700 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setMobileStep(1)}
+              className={`min-h-[38px] px-2.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-all truncate ${
+                mobileStep === 1
+                  ? 'bg-obsidian-800 text-industrial-50 border border-obsidian-600 shadow-sm'
+                  : 'text-industrial-400 hover:text-industrial-200 border border-transparent'
+              }`}
+            >
+              1. Member &amp; Plan
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileStep(2)}
+              className={`min-h-[38px] px-2.5 rounded-md text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all truncate ${
+                mobileStep === 2
+                  ? 'bg-obsidian-800 text-industrial-50 border border-obsidian-600 shadow-sm'
+                  : 'text-industrial-400 hover:text-industrial-200 border border-transparent'
+              }`}
+            >
+              <span>2. Payment</span>
+              {amountPaidNum > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-electric-500/15 text-electric-400 font-mono text-[10px] tabular-nums">
+                  ₹{amountPaidNum}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-          <div className="space-y-5">
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 md:px-6 md:py-5 custom-scrollbar">
+          <div className="grid gap-5 md:gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+            <div className={`${mobileStep === 1 ? 'block' : 'hidden'} md:block space-y-3.5 md:space-y-5`}>
             {/* Member Search Select */}
             <div className="relative">
               <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Member *</label>
@@ -654,9 +696,9 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
             )}
           </div>
 
-          <div className="space-y-5">
+          <div className={`${mobileStep === 2 ? 'block' : 'hidden'} md:block space-y-3.5 md:space-y-5`}>
             {/* Payment Financial Summary Card */}
-            <div className="bg-obsidian-900 border border-obsidian-700/80 p-4 rounded-lg space-y-3">
+            <div className="bg-obsidian-900 border border-obsidian-700/80 p-3.5 md:p-4 rounded-lg space-y-3">
               <div className="flex justify-between items-center pb-2 border-b border-obsidian-800">
                 <span className="text-[10px] font-bold text-industrial-300 uppercase tracking-wider">Payment Breakdown</span>
                 {isPartial && (
@@ -665,7 +707,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                 <div>
                   <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1">Total Due (₹) *</label>
                   <input
@@ -690,7 +732,7 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
                     min="0"
                   />
                 </div>
-                <div>
+                <div className="col-span-2 sm:col-span-1">
                   <label className="block text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-1">Balance (₹)</label>
                   <div className={`w-full px-3 py-2 rounded-md border font-bold text-sm font-mono flex items-center h-[38px] ${balance > 0
                     ? 'bg-red-500/10 border-red-500/30 text-red-400'
@@ -718,59 +760,106 @@ export function RecordPaymentModal({ isOpen, onClose, onSuccess }: RecordPayment
               </select>
             </div>
 
-            {/* Transaction ID — Conditionally rendered based on settings */}
-            {showTransactionIdSetting && (
-              <div>
-                <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Transaction ID</label>
-                <input
-                  type="text"
-                  value={formData.transactionId}
-                  onChange={(e) => setFormData({ ...formData, transactionId: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-obsidian-900 border border-obsidian-600 rounded-lg text-industrial-50 focus:border-electric-500 focus:outline-none font-mono text-sm transition-all placeholder:text-obsidian-500 uppercase tracking-wide"
-                  placeholder="TRANSACTION ID (OPTIONAL)"
-                />
-              </div>
-            )}
+            {/* Mobile Toggle for Optional Fields */}
+            <button
+              type="button"
+              onClick={() => setShowOptionalFields((prev) => !prev)}
+              className="md:hidden w-full min-h-[40px] px-3 py-2 bg-obsidian-900 border border-obsidian-700 rounded-lg text-[11px] font-bold uppercase tracking-wider text-industrial-300 flex items-center justify-between hover:border-obsidian-500 transition-colors"
+            >
+              <span>{showOptionalFields ? 'Hide optional details' : '+ Optional details (Txn ID, Receipt, Notes)'}</span>
+              {showOptionalFields ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+            </button>
 
-            {/* Receipt No & Notes */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Receipt No</label>
-                <input
-                  type="text"
-                  value={formData.receiptNo}
-                  onChange={(e) => setFormData({ ...formData, receiptNo: e.target.value })}
-                  className="w-full px-3 py-2 bg-obsidian-900 border border-obsidian-600 rounded-lg text-industrial-50 focus:border-electric-500 focus:outline-none font-mono text-sm transition-all placeholder:text-obsidian-500 uppercase tracking-wide"
-                  placeholder="RECEIPT NO (OPTIONAL)"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Notes</label>
-                <input
-                  type="text"
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full px-3 py-2 bg-obsidian-900 border border-obsidian-600 rounded-lg text-industrial-50 focus:border-electric-500 focus:outline-none font-mono text-sm transition-all placeholder:text-obsidian-500 uppercase tracking-wide"
-                  placeholder="ADDITIONAL NOTES"
-                />
+            <div className={`${showOptionalFields ? 'block' : 'hidden'} md:block space-y-3.5 md:space-y-5`}>
+              {/* Transaction ID — Conditionally rendered based on settings */}
+              {showTransactionIdSetting && (
+                <div>
+                  <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Transaction ID</label>
+                  <input
+                    type="text"
+                    value={formData.transactionId}
+                    onChange={(e) => setFormData({ ...formData, transactionId: e.target.value })}
+                    className="w-full px-4 py-2.5 bg-obsidian-900 border border-obsidian-600 rounded-lg text-industrial-50 focus:border-electric-500 focus:outline-none font-mono text-sm transition-all placeholder:text-obsidian-500 uppercase tracking-wide"
+                    placeholder="TRANSACTION ID (OPTIONAL)"
+                  />
+                </div>
+              )}
+
+              {/* Receipt No & Notes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Receipt No</label>
+                  <input
+                    type="text"
+                    value={formData.receiptNo}
+                    onChange={(e) => setFormData({ ...formData, receiptNo: e.target.value })}
+                    className="w-full px-3 py-2 bg-obsidian-900 border border-obsidian-600 rounded-lg text-industrial-50 focus:border-electric-500 focus:outline-none font-mono text-sm transition-all placeholder:text-obsidian-500 uppercase tracking-wide"
+                    placeholder="RECEIPT NO (OPTIONAL)"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-industrial-300 uppercase tracking-wider mb-1.5">Notes</label>
+                  <input
+                    type="text"
+                    value={formData.notes}
+                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                    className="w-full px-3 py-2 bg-obsidian-900 border border-obsidian-600 rounded-lg text-industrial-50 focus:border-electric-500 focus:outline-none font-mono text-sm transition-all placeholder:text-obsidian-500 uppercase tracking-wide"
+                    placeholder="ADDITIONAL NOTES"
+                  />
+                </div>
               </div>
             </div>
           </div>
+          </div>
         </div>
 
-        {/* Footer */}
-        <div className="mt-6 sm:mt-8 pt-4 border-t border-obsidian-700 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3">
+        {/* Sticky Footer */}
+        <div className="shrink-0 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6 md:py-4 border-t border-obsidian-700 bg-obsidian-800 flex items-center justify-between md:justify-end gap-2.5 sm:gap-3">
+          {mobileStep === 1 ? (
+            <button
+              type="button"
+              onClick={handleClose}
+              disabled={loading}
+              className="md:hidden flex-1 min-h-[44px] px-4 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded-lg text-xs font-bold uppercase tracking-wider hover:text-industrial-50 transition-colors disabled:opacity-50"
+            >
+              CANCEL
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileStep(1)}
+              disabled={loading}
+              className="md:hidden min-h-[44px] px-4 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded-lg text-xs font-bold uppercase tracking-wider hover:text-industrial-50 transition-colors disabled:opacity-50"
+            >
+              BACK
+            </button>
+          )}
+
+          {/* Desktop Cancel Button */}
           <button
+            type="button"
             onClick={handleClose}
             disabled={loading}
-            className="px-6 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded-lg text-xs font-bold uppercase tracking-wider hover:text-industrial-50 transition-colors disabled:opacity-50"
+            className="hidden md:inline-flex px-6 py-2.5 bg-obsidian-700 text-industrial-300 border border-obsidian-600 rounded-lg text-xs font-bold uppercase tracking-wider hover:text-industrial-50 transition-colors disabled:opacity-50"
           >
             CANCEL
           </button>
+
+          {mobileStep === 1 && (
+            <button
+              type="button"
+              onClick={() => setMobileStep(2)}
+              className="md:hidden flex-1 min-h-[44px] px-4 py-2.5 bg-electric-500 hover:bg-electric-600 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-colors shadow-lg shadow-electric-500/20"
+            >
+              NEXT: PAYMENT
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={loading}
-            className={`px-6 py-2.5 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 shadow-lg ${isPartial ? 'bg-orange-500 hover:bg-orange-600 shadow-orange-500/20' : 'bg-electric-500 hover:bg-electric-600 shadow-electric-500/20'
+            className={`${mobileStep === 2 ? 'flex-1 md:flex-initial flex items-center justify-center' : 'hidden md:inline-flex items-center justify-center'} min-h-[44px] md:min-h-0 px-6 py-2.5 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 shadow-lg ${isPartial ? 'bg-orange-500 hover:bg-orange-600 shadow-orange-500/20' : 'bg-electric-500 hover:bg-electric-600 shadow-electric-500/20'
               }`}
           >
             {loading ? 'RECORDING...' : isPartial ? 'RECORD PARTIAL PAYMENT' : 'RECORD PAYMENT'}

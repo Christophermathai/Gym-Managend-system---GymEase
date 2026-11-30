@@ -47,15 +47,18 @@ export function LowBalanceModal({
     setQrDataUrl(null);
     setRechargeUrl('');
     try {
-      const res = await fetch(`${MESSAGE_BACKEND_URL}/api/recharge/get-token`, {
+      const res = await fetch('/api/messages/recharge', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey.trim()}`,
+          Authorization: `Bearer ${token}`,
         },
       });
 
-      const result = await parseBackendResponse<{ success?: boolean; token?: string }>(res);
+      const result = await parseBackendResponse<{
+        success?: boolean;
+        token?: string;
+        rechargeUrl?: string;
+      }>(res);
       if (!result.ok || !result.data?.token) {
         const errObj: ParsedBackendError = result.error || {
           kind: 'UNKNOWN',
@@ -73,7 +76,9 @@ export function LowBalanceModal({
         return;
       }
 
-      const url = `${MESSAGE_BACKEND_URL}/recharge?token=${result.data.token}`;
+      const url =
+        result.data.rechargeUrl ||
+        `${MESSAGE_BACKEND_URL}/recharge?token=${encodeURIComponent(result.data.token)}`;
       setRechargeUrl(url);
 
       const QRCode = (await import('qrcode')).default;
@@ -108,10 +113,9 @@ export function LowBalanceModal({
     const abortController = new AbortController();
 
     const checkBalance = async () => {
-      if (!apiKey.trim()) return;
       try {
-        const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/balance`, {
-          headers: { Authorization: `Bearer ${apiKey.trim()}` },
+        const res = await fetch('/api/messages/balance', {
+          headers: { Authorization: `Bearer ${token}` },
           signal: abortController.signal,
         });
         if (!res.ok) {
@@ -185,8 +189,8 @@ export function LowBalanceModal({
   const handleSyncBalance = async () => {
     setManualSyncing(true);
     try {
-      const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/balance`, {
-        headers: { Authorization: `Bearer ${apiKey.trim()}` },
+      const res = await fetch('/api/messages/balance', {
+        headers: { Authorization: `Bearer ${token}` },
       });
       const result = await parseBackendResponse<{ success?: boolean; availableCredits?: number }>(res);
       if (result.ok && result.data && typeof result.data.availableCredits === 'number') {

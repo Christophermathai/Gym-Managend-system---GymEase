@@ -11,7 +11,6 @@ import { LowBalanceModal } from './LowBalanceModal';
 import { NeonConnectionInput } from './ui/NeonConnectionInput';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
-  MESSAGE_BACKEND_URL,
   parseBackendResponse,
   parseBackendNetworkError,
 } from '@/app/lib/messageBackend';
@@ -230,8 +229,13 @@ export function GymSettings() {
     setApiKeyStatus({ state: 'checking' });
 
     try {
-      const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/balance`, {
-        headers: { Authorization: `Bearer ${trimmedKey}` },
+      const res = await fetch('/api/messages/balance', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ apiKey: trimmedKey }),
       });
       const result = await parseBackendResponse<{ success?: boolean; availableCredits?: number }>(res, {
         inSettings: true,
@@ -382,6 +386,10 @@ export function GymSettings() {
     ? 'text-yellow-400'
     : 'text-red-400';
 
+  const isElectronApp =
+    dbConfig?.runtime === 'electron' ||
+    (typeof window !== 'undefined' && Boolean(window.electronAPI?.checkForUpdates));
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -479,23 +487,25 @@ export function GymSettings() {
                 </label>
               </div>
 
-              <div className="pt-4 border-t border-obsidian-700/50 mt-6">
-                <label className="block text-xs font-bold text-industrial-400 uppercase tracking-widest mb-2">Application Updates</label>
-                <button type="button" onClick={handleCheckUpdate} disabled={isCheckingUpdate}
-                  className="w-full px-4 py-3 bg-obsidian-800 border border-obsidian-600 text-electric-400 rounded text-xs font-bold uppercase tracking-widest hover:border-electric-500 hover:text-electric-300 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
-                  {isCheckingUpdate ? (
-                    <>
-                      <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" /></svg>
-                      Checking...
-                    </>
-                  ) : (
-                    <>
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                      Check for Updates
-                    </>
-                  )}
-                </button>
-              </div>
+              {isElectronApp && (
+                <div className="pt-4 border-t border-obsidian-700/50 mt-6">
+                  <label className="block text-xs font-bold text-industrial-400 uppercase tracking-widest mb-2">Application Updates</label>
+                  <button type="button" onClick={handleCheckUpdate} disabled={isCheckingUpdate}
+                    className="w-full px-4 py-3 bg-obsidian-800 border border-obsidian-600 text-electric-400 rounded text-xs font-bold uppercase tracking-widest hover:border-electric-500 hover:text-electric-300 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
+                    {isCheckingUpdate ? (
+                      <>
+                        <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" /></svg>
+                        Checking...
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                        Check for Updates
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
 
               {/* Display & Accessibility */}
               <div className="pt-4 border-t border-obsidian-700/50 mt-6 space-y-4">

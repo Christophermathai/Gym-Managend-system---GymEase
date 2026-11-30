@@ -1,5 +1,13 @@
-export const MESSAGE_BACKEND_URL =
-  process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL || 'https://gymease-backend.vercel.app';
+const DEFAULT_MESSAGE_BACKEND_URL = 'https://gymease-backend.vercel.app';
+
+export function normalizeMessageBackendUrl(rawUrl?: string | null): string {
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  return trimmed || DEFAULT_MESSAGE_BACKEND_URL;
+}
+
+export const MESSAGE_BACKEND_URL = normalizeMessageBackendUrl(
+  process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL
+);
 
 export type BackendErrorKind =
   | 'INVALID_API_KEY'

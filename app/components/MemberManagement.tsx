@@ -9,7 +9,6 @@ import LottieLoader from './LottieLoader';
 import { LowBalanceModal } from './LowBalanceModal';
 import { ShieldAlert, AlertTriangle, X, Loader2 } from 'lucide-react';
 import {
-  MESSAGE_BACKEND_URL,
   ParsedBackendError,
   parseBackendResponse,
   parseBackendNetworkError,
@@ -148,11 +147,11 @@ export function MemberManagement({ initialFilter }: { initialFilter?: 'unpaid' |
         }
 
         try {
-          const res = await fetch(`${MESSAGE_BACKEND_URL}/api/messages/send`, {
+          const res = await fetch('/api/messages/send', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`,
+              'Authorization': `Bearer ${token}`,
             },
             body: JSON.stringify({
               phone: member.phone,

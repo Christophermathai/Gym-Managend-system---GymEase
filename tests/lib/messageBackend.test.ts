@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  normalizeMessageBackendUrl,
   parseBackendResponse,
   parseBackendNetworkError,
 } from '@/app/lib/messageBackend';
@@ -51,6 +52,15 @@ describe('app/lib/messageBackend', () => {
     const unknown = await parseBackendResponse(makeResponse('Malformed error text', 418));
     expect(unknown.error?.kind).toBe('UNKNOWN');
     expect(unknown.error?.message).toContain('HTTP 418');
+  });
+
+  it('normalizeMessageBackendUrl strips trailing slashes and falls back when empty', () => {
+    expect(normalizeMessageBackendUrl('https://gymease-backend.vercel.app///')).toBe(
+      'https://gymease-backend.vercel.app'
+    );
+    expect(normalizeMessageBackendUrl('  http://localhost:3001/  ')).toBe('http://localhost:3001');
+    expect(normalizeMessageBackendUrl('')).toBe('https://gymease-backend.vercel.app');
+    expect(normalizeMessageBackendUrl(undefined)).toBe('https://gymease-backend.vercel.app');
   });
 
   it('parseBackendNetworkError formats Error objects and non-Error values', () => {

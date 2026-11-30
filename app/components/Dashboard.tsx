@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { toast } from 'sonner';
+import { fetchCachedSettings, invalidateSettingsCache, subscribeSettingsCacheInvalidation } from '@/app/lib/clientCache';
 import { useAuth } from './AuthContext';
 import { useModals } from './ModalContext';
 import { OwnerDashboard } from './OwnerDashboard';
@@ -29,7 +31,7 @@ import LottieLoader from './LottieLoader';
 import { ThemeToggle } from './ui/ThemeToggle';
 
 export function Dashboard() {
-  const { user, signOut } = useAuth();
+  const { user, token, signOut } = useAuth();
   const {
     showAddMemberModal, setShowAddMemberModal,
     showPaymentModal, setShowPaymentModal,
@@ -41,6 +43,10 @@ export function Dashboard() {
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(new Set(['overview']));
   const [refreshKey, setRefreshKey] = useState(0);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [creditCatchupBanner, setCreditCatchupBanner] = useState<{
+    sentCount: number;
+    skippedCount: number;
+  } | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -88,6 +94,93 @@ export function Dashboard() {
   const triggerRefresh = () => {
     setRefreshKey(prev => prev + 1);
   };
+
+  useEffect(() => {
+    if (!user || !user.profile || user.profile.role !== 'owner') return;
+
+    const api = (window as unknown as {
+      electronAPI?: {
+        onAutoReminderResult?: (cb: (data: {
+          sentCount?: number;
+          skippedCount?: number;
+          remainingCredits?: number;
+          creditsExhausted?: boolean;
+        }) => void) => void;
+        removeAutoReminderResultListener?: () => void;
+      };
+    }).electronAPI;
+
+    if (api?.onAutoReminderResult) {
+      api.onAutoReminderResult((data) => {
+        invalidateSettingsCache();
+        if (data.creditsExhausted) {
+          setCreditCatchupBanner({
+            sentCount: data.sentCount ?? 0,
+            skippedCount: data.skippedCount ?? 0,
+          });
+          toast.warning(
+            `Auto-reminders stopped: ${data.sentCount ?? 0} sent, ${data.skippedCount ?? 0} remaining`,
+            {
+              description: 'WhatsApp credits finished. Please recharge or switch to Manual mode for remaining members.',
+              duration: 9000,
+            }
+          );
+        } else if ((data.sentCount ?? 0) > 0) {
+          toast.success(
+            `Daily WhatsApp reminders sent (${data.sentCount} delivered, ${data.remainingCredits ?? 0} credits left)`
+          );
+        }
+      });
+    }
+
+    // Catch-up banner for CF-1 cron runs when credits are still exhausted in automated mode
+    let mounted = true;
+    const activeToken = token || (typeof window !== 'undefined' ? localStorage.getItem('gym_ease_token') || '' : '');
+    const IST_OFFSET_MS = 330 * 60_000;
+    const checkCreditCatchup = () => {
+      if (!activeToken) return;
+      fetchCachedSettings(activeToken)
+        .then((settings) => {
+          if (!mounted) return;
+          if (
+            !settings ||
+            settings.whatsapp_mode !== 'automated' ||
+            Number(settings.available_credits ?? 0) > 0 ||
+            !settings.last_reminder_summary
+          ) {
+            setCreditCatchupBanner(null);
+            return;
+          }
+          const todayStr = new Date(Date.now() + IST_OFFSET_MS).toISOString().split('T')[0];
+          const summary = JSON.parse(settings.last_reminder_summary) as {
+            runDate?: string;
+            creditsExhausted?: boolean;
+            sentCount?: number;
+            skippedCount?: number;
+          };
+          if (summary.runDate === todayStr && summary.creditsExhausted) {
+            setCreditCatchupBanner({
+              sentCount: summary.sentCount ?? 0,
+              skippedCount: summary.skippedCount ?? 0,
+            });
+          } else {
+            setCreditCatchupBanner(null);
+          }
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    };
+
+    checkCreditCatchup();
+    const unsubscribe = subscribeSettingsCacheInvalidation(checkCreditCatchup);
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+      api?.removeAutoReminderResultListener?.();
+    };
+  }, [user, token]);
 
   if (!user || !user.profile) {
     return (
@@ -266,6 +359,45 @@ export function Dashboard() {
       >
         <div className="max-w-7xl mx-auto px-3 py-4 sm:px-5 sm:py-6 md:p-8 min-h-full flex flex-col">
           <div className="flex-1 min-w-0">
+            {creditCatchupBanner && userRole === 'owner' && (
+              <div
+                role="alert"
+                className="mb-4 p-3.5 bg-amber-500/10 border border-amber-500/40 rounded-lg flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-amber-500 uppercase tracking-wider">
+                    WhatsApp Credits Finished During Automated Batch
+                  </p>
+                  <p className="text-xs text-industrial-200 mt-0.5">
+                    Sent {creditCatchupBanner.sentCount} reminders today; {creditCatchupBanner.skippedCount} eligible member{creditCatchupBanner.skippedCount === 1 ? '' : 's'} left. Recharge credits or send manually from Members.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('settings')}
+                    className="px-3 py-1.5 bg-electric-500 text-white rounded text-xs font-bold uppercase tracking-wider hover:bg-electric-600 transition-colors"
+                  >
+                    Recharge
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('members')}
+                    className="px-3 py-1.5 bg-obsidian-800 border border-obsidian-600 text-industrial-200 rounded text-xs font-bold uppercase tracking-wider hover:border-industrial-400 transition-colors"
+                  >
+                    Members
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreditCatchupBanner(null)}
+                    aria-label="Dismiss credit alert"
+                    className="p-1 text-industrial-400 hover:text-industrial-50"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
             {userRole === 'owner' ? (
               <>
                 <div className={activeTab === 'overview' ? 'block' : 'hidden'}>

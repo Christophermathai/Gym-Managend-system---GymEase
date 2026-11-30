@@ -1,6 +1,17 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, getAsync } from '@/db';
+import { getDatabase, getDatabaseGeneration, getAsync } from '@/db';
 import { normalizeMessageBackendUrl } from './messageBackend';
+
+const API_KEY_CACHE_TTL_MS = 60_000;
+let cachedApiKey: {
+  value: string | null;
+  generation: number;
+  expiresAt: number;
+} | null = null;
+
+export function invalidateMessagingApiKeyCache(): void {
+  cachedApiKey = null;
+}
 
 export function getMessageBackendBaseUrl(): string {
   return normalizeMessageBackendUrl(
@@ -16,13 +27,32 @@ export async function resolveMessagingApiKey(
     return overrideKey.trim();
   }
 
+  const generation = getDatabaseGeneration();
+  if (
+    cachedApiKey &&
+    cachedApiKey.generation === generation &&
+    Date.now() < cachedApiKey.expiresAt
+  ) {
+    return cachedApiKey.value;
+  }
+
   const db = await getDatabase();
   const row = await getAsync<{ api_key?: string | null }>(
     db,
     'SELECT api_key FROM gym_settings WHERE id = 1'
   );
   const storedKey = typeof row?.api_key === 'string' ? row.api_key.trim() : '';
-  return storedKey || null;
+  const resolved = storedKey || null;
+  if (resolved) {
+    cachedApiKey = {
+      value: resolved,
+      generation,
+      expiresAt: Date.now() + API_KEY_CACHE_TTL_MS,
+    };
+  } else {
+    cachedApiKey = null;
+  }
+  return resolved;
 }
 
 export async function forwardToMessageBackend(options: {
@@ -40,6 +70,11 @@ export async function forwardToMessageBackend(options: {
   const targetUrl = `${baseUrl}${normalizedPath}`;
 
   try {
+    const timeoutSignal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(15_000)
+        : undefined;
+
     const res = await fetch(targetUrl, {
       method: options.method,
       headers: {
@@ -48,6 +83,7 @@ export async function forwardToMessageBackend(options: {
       },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       cache: 'no-store',
+      ...(timeoutSignal ? { signal: timeoutSignal } : {}),
     });
 
     const rawText = await res.text();

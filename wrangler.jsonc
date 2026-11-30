@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "gymease-app",
-  "main": ".open-next/worker.js",
+  "main": "workers/custom-worker.mjs",
   "compatibility_date": "2024-12-30",
   "compatibility_flags": [
     "nodejs_compat"
@@ -27,5 +27,12 @@
     {
       "binding": "GYMEASE_CONFIG"
     }
-  ]
+  ],
+  // CF-1: Daily scheduled reminder batch trigger (03:30 UTC = 09:00 AM IST).
+  // Use "30 18 * * *" instead if you prefer 12:00 AM IST midnight execution.
+  "triggers": {
+    "crons": [
+      "30 3 * * *"
+    ]
+  }
 }

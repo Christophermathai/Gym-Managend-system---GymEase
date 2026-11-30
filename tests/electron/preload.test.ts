@@ -57,5 +57,15 @@ describe('electron/preload.js', () => {
 
     apiObj.removeUpdateStatusListener();
     expect(removeAllListeners).toHaveBeenCalledWith('update-status');
+
+    const remCb = vi.fn();
+    apiObj.onAutoReminderResult(remCb);
+    expect(on).toHaveBeenCalledWith('auto-reminder-result', expect.any(Function));
+    const remListener = on.mock.calls[1][1];
+    remListener({}, { sentCount: 30, creditsExhausted: true });
+    expect(remCb).toHaveBeenCalledWith({ sentCount: 30, creditsExhausted: true });
+
+    apiObj.removeAutoReminderResultListener();
+    expect(removeAllListeners).toHaveBeenCalledWith('auto-reminder-result');
   });
 });

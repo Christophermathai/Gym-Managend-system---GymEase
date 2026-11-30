@@ -346,6 +346,14 @@ describe('Management Views, Dashboards & Navigation', () => {
 
     await waitFor(() => expect(screen.getByDisplayValue('Cloud Gym')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Check for Updates/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/WhatsApp Message Template/i)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Enter message template/i)).not.toBeInTheDocument();
+
+    // Switching to Automated shows Pre-Expiry and Post-Expiry reminder toggles (no cron/MSG91 toggle)
+    fireEvent.click(screen.getByRole('button', { name: /Automated \(API\)/i }));
+    expect(screen.getByText('Pre-Expiry Reminders')).toBeInTheDocument();
+    expect(screen.getByText('Post-Expiry Reminders')).toBeInTheDocument();
+    expect(screen.queryByText(/Enable Daily Automated Reminders/i)).not.toBeInTheDocument();
 
     cleanup();
 
@@ -375,5 +383,7 @@ describe('Management Views, Dashboards & Navigation', () => {
 
     await waitFor(() => expect(screen.getByDisplayValue('Desktop Gym')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /Check for Updates/i })).toBeInTheDocument();
+    expect(screen.queryByText(/WhatsApp Message Template/i)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Enter message template/i)).not.toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   fetchCachedSettings,
   invalidateSettingsCache,
+  subscribeSettingsCacheInvalidation,
   fetchCachedFeePlans,
   invalidateFeePlansCache,
   clearAllClientCaches,
@@ -47,7 +48,14 @@ describe('app/lib/clientCache', () => {
     expect(await fetchCachedSettings('tok1', true)).toEqual({ gym_name: 'Iron Gym v2' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
+    const listener = vi.fn();
+    const unsubscribe = subscribeSettingsCacheInvalidation(listener);
     invalidateSettingsCache();
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    invalidateSettingsCache();
+    expect(listener).toHaveBeenCalledTimes(1);
+
     fetchMock.mockResolvedValueOnce(new Response('fail', { status: 500 }));
     expect(await fetchCachedSettings('tok1')).toBeNull();
   });

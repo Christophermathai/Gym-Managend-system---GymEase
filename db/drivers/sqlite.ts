@@ -237,6 +237,21 @@ function createTables(db: any) {
     )
   `);
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS reminder_logs (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL,
+      subscription_id TEXT,
+      stage_key TEXT NOT NULL,
+      template_type TEXT NOT NULL,
+      sent_date TEXT NOT NULL,
+      sent_at INTEGER NOT NULL,
+      FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_reminder_logs_member_stage ON reminder_logs(member_id, subscription_id, stage_key);
+    CREATE INDEX IF NOT EXISTS idx_reminder_logs_sent_date ON reminder_logs(sent_date);
+  `);
+
   // Legacy migrations for existing SQLite files
   try {
     const settingsCols = db.prepare("PRAGMA table_info(gym_settings)").all() as Array<{ name: string }>;
@@ -249,6 +264,11 @@ function createTables(db: any) {
       ['api_key', 'ALTER TABLE gym_settings ADD COLUMN api_key TEXT'],
       ['available_credits', 'ALTER TABLE gym_settings ADD COLUMN available_credits INTEGER DEFAULT 0'],
       ['show_transaction_id', 'ALTER TABLE gym_settings ADD COLUMN show_transaction_id BOOLEAN DEFAULT 1'],
+      ['auto_reminders_enabled', 'ALTER TABLE gym_settings ADD COLUMN auto_reminders_enabled INTEGER DEFAULT 0'],
+      ['last_auto_reminder_date', 'ALTER TABLE gym_settings ADD COLUMN last_auto_reminder_date TEXT'],
+      ['last_reminder_summary', 'ALTER TABLE gym_settings ADD COLUMN last_reminder_summary TEXT'],
+      ['send_pre_expiry_reminders', 'ALTER TABLE gym_settings ADD COLUMN send_pre_expiry_reminders INTEGER DEFAULT 1'],
+      ['send_post_expiry_reminders', 'ALTER TABLE gym_settings ADD COLUMN send_post_expiry_reminders INTEGER DEFAULT 1'],
     ];
     for (const [colName, sql] of migrations) {
       if (!settingsCols.some((c) => c.name === colName)) {

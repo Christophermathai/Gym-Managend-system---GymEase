@@ -68,7 +68,7 @@ vi.mock('@neondatabase/serverless', () => {
   };
 });
 
-import { ensureNeonSchema, testNeonConnection, createNeonAdapter } from '@/db/drivers/neon';
+import { ensureNeonSchema, isPgMissingSchemaError, testNeonConnection, createNeonAdapter } from '@/db/drivers/neon';
 
 describe('db/drivers/neon', () => {
   beforeEach(() => {
@@ -107,16 +107,36 @@ describe('db/drivers/neon', () => {
     if (!authFail.ok) expect(authFail.error.code).toBe('28P01');
   });
 
-  it('ensureNeonSchema executes schema statements once per connection fingerprint', async () => {
+  it('ensureNeonSchema executes schema statements once per connection fingerprint and supports force upgrades', async () => {
     const uri = 'postgresql://schema_user:pw@ep-schema-unique.neon.tech/neondb?sslmode=require';
     await ensureNeonSchema(uri);
     const firstRunCount = queryLog.length;
     expect(firstRunCount).toBeGreaterThan(20);
     expect(queryLog.some((q) => q.sql.includes('idx_payments_member_date'))).toBe(true);
+    expect(
+      queryLog.some((q) => q.sql.includes('ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS auto_reminders_enabled'))
+    ).toBe(true);
+    expect(
+      queryLog.some((q) => q.sql.includes('ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS send_post_expiry_reminders'))
+    ).toBe(true);
+    expect(queryLog.some((q) => q.sql.includes('CREATE TABLE IF NOT EXISTS reminder_logs'))).toBe(true);
 
-    // Calling again is memoized in-process
+    // Calling again without force is memoized in-process
     await ensureNeonSchema(uri);
     expect(queryLog.length).toBe(firstRunCount);
+
+    // Calling with force re-runs the schema statements
+    await ensureNeonSchema(uri, { force: true });
+    expect(queryLog.length).toBe(firstRunCount * 2);
+  });
+
+  it('isPgMissingSchemaError detects Postgres 42703 and 42P01 error codes', () => {
+    expect(isPgMissingSchemaError({ code: '42703' })).toBe(true);
+    expect(isPgMissingSchemaError({ code: '42P01' })).toBe(true);
+    expect(isPgMissingSchemaError({ sourceError: { code: '42703' } })).toBe(true);
+    expect(isPgMissingSchemaError({ code: '23505' })).toBe(false);
+    expect(isPgMissingSchemaError(null)).toBe(false);
+    expect(isPgMissingSchemaError(new Error('other'))).toBe(false);
   });
 
   it('createNeonAdapter translates placeholders/params, runs batch via HTTP transaction, and manages WebSocket tx', async () => {

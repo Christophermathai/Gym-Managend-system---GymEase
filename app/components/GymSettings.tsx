@@ -24,6 +24,8 @@ declare global {
       onUpdateStatus: (callback: (data: any) => void) => void;
       removeUpdateStatusListener: () => void;
       notifyDatabaseModeChanged?: (provider: 'sqlite' | 'neon') => void;
+      onAutoReminderResult?: (callback: (data: any) => void) => void;
+      removeAutoReminderResultListener?: () => void;
     };
   }
 }
@@ -65,6 +67,8 @@ interface GymSettingsData {
   api_key: string;
   available_credits: number;
   show_transaction_id?: number;
+  send_pre_expiry_reminders?: number;
+  send_post_expiry_reminders?: number;
 }
 
 export function GymSettings() {
@@ -73,7 +77,6 @@ export function GymSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
   const [refreshingBalance, setRefreshingBalance] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showRechargeModal, setShowRechargeModal] = useState(false);
@@ -98,6 +101,8 @@ export function GymSettings() {
     api_key: '',
     available_credits: 0,
     show_transaction_id: 1,
+    send_pre_expiry_reminders: 1,
+    send_post_expiry_reminders: 1,
   });
   const [fontSize, setFontSize] = useState<number>(14);
 
@@ -205,6 +210,8 @@ export function GymSettings() {
           whatsapp_mode: data.whatsapp_mode || 'manual',
           api_key: data.api_key || '',
           available_credits: data.available_credits ?? 0,
+          send_pre_expiry_reminders: data.send_pre_expiry_reminders ?? 1,
+          send_post_expiry_reminders: data.send_post_expiry_reminders ?? 1,
         }));
       }
     } catch {
@@ -855,82 +862,57 @@ export function GymSettings() {
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* WhatsApp Message Template */}
-            <div className="space-y-5 bg-obsidian-900 p-4 sm:p-6 border border-obsidian-700/50 rounded-lg">
-              <h3 className="text-[10px] font-bold text-green-500 uppercase tracking-widest flex items-center gap-2">
-                <span className="w-1 h-3 bg-green-500 rounded-sm inline-block"></span>
-                WhatsApp Message Template
-              </h3>
-
-              {/* Variables */}
-              <div className="bg-obsidian-800 border border-obsidian-600 rounded p-4">
-                <p className="text-[10px] font-bold text-industrial-400 uppercase tracking-widest mb-3">Available Variables</p>
-                <div className="flex flex-wrap gap-2">
-                  {['{member_name}', '{gym_name}', '{last_payment_date}', '{subscription_end_date}'].map(v => (
-                    <span key={v}
-                      className="px-2 py-1 bg-green-500/10 border border-green-500/30 text-green-400 text-[11px] font-mono rounded cursor-pointer hover:bg-green-500/20 transition-colors"
-                      onClick={() => {
-                        const el = document.getElementById('whatsapp-template-area') as HTMLTextAreaElement | null;
-                        if (!el) return;
-                        const start = el.selectionStart;
-                        const end = el.selectionEnd;
-                        const current = settings.whatsapp_message_template;
+              {settings.whatsapp_mode === 'automated' && (
+                <div className="pt-4 border-t border-obsidian-700/60 space-y-3">
+                  <label className="block text-xs font-bold text-industrial-400 uppercase tracking-widest">
+                    Automated Reminder Types
+                  </label>
+                  <label className="flex items-start gap-3 cursor-pointer p-3.5 bg-obsidian-800 border border-obsidian-600 rounded-lg hover:border-steelgold-500/50 transition-all">
+                    <input
+                      type="checkbox"
+                      name="send_pre_expiry_reminders"
+                      checked={settings.send_pre_expiry_reminders !== 0}
+                      onChange={(e) =>
                         setSettings(prev => ({
                           ...prev,
-                          whatsapp_message_template: current.slice(0, start) + v + current.slice(end)
-                        }));
-                        setTimeout(() => { el.focus(); el.selectionStart = el.selectionEnd = start + v.length; }, 0);
-                      }}
-                    >{v}</span>
-                  ))}
-                </div>
-              </div>
+                          send_pre_expiry_reminders: e.target.checked ? 1 : 0,
+                        }))
+                      }
+                      className="h-4 w-4 mt-0.5 text-electric-500 rounded border-obsidian-600 bg-obsidian-900 focus:ring-electric-500"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-industrial-50 block uppercase tracking-wider">
+                        Pre-Expiry Reminders
+                      </span>
+                      <span className="text-[11px] text-industrial-400 block mt-0.5 leading-relaxed">
+                        Remind members before their membership expires (7 days, 3 days, and on expiry day).
+                      </span>
+                    </div>
+                  </label>
 
-              {/* Template Editor */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <label className="block text-xs font-bold text-industrial-400 uppercase tracking-widest">Message Content</label>
-                  <span className="text-[10px] text-industrial-500 font-mono">
-                    {settings.whatsapp_message_template?.length || 0} characters
-                  </span>
-                </div>
-                <textarea
-                  id="whatsapp-template-area"
-                  name="whatsapp_message_template"
-                  value={settings.whatsapp_message_template}
-                  onChange={handleChange}
-                  rows={10}
-                  className="w-full bg-obsidian-800 border text-industrial-50 border-obsidian-600 rounded p-3 text-sm font-mono focus:outline-none focus:border-green-500 transition-colors"
-                  placeholder="Enter message template..."
-                />
-              </div>
-
-              {/* Preview Button */}
-              <div className="flex flex-wrap gap-2.5 sm:gap-3">
-                <button type="button" onClick={() => setShowPreview(p => !p)}
-                  className="px-4 py-2 bg-obsidian-800 border border-obsidian-600 text-industrial-300 rounded text-xs font-bold uppercase tracking-widest hover:border-green-500 hover:text-green-400 transition-colors">
-                  {showPreview ? 'Hide Preview' : 'Show Preview'}
-                </button>
-                <button type="button" onClick={() => setSettings(prev => ({ ...prev, whatsapp_message_template: DEFAULT_WHATSAPP_TEMPLATE }))}
-                  className="px-4 py-2 bg-obsidian-700 border border-obsidian-600 text-industrial-300 rounded text-xs font-bold uppercase tracking-widest hover:border-yellow-500 hover:text-yellow-400 transition-colors">
-                  Reset to Default
-                </button>
-              </div>
-
-              {showPreview && (
-                <div className="bg-[#0a1a10] border border-green-500/20 rounded-lg p-4">
-                  <p className="text-[10px] font-bold text-green-500 uppercase tracking-widest mb-3">WhatsApp Preview (sample data)</p>
-                  <div className="bg-[#128C7E]/10 border border-[#128C7E]/20 rounded-lg p-4">
-                    <pre className="text-sm text-green-100 whitespace-pre-wrap font-sans leading-relaxed">
-                      {(settings.whatsapp_message_template || DEFAULT_WHATSAPP_TEMPLATE)
-                        .replace(/\{member_name\}/g, 'Rahul Sharma')
-                        .replace(/\{gym_name\}/g, settings.gym_name || 'Gym Ease')
-                        .replace(/\{last_payment_date\}/g, '01/04/2025')
-                        .replace(/\{subscription_end_date\}/g, '30/04/2025')}
-                    </pre>
-                  </div>
+                  <label className="flex items-start gap-3 cursor-pointer p-3.5 bg-obsidian-800 border border-obsidian-600 rounded-lg hover:border-green-500/50 transition-all">
+                    <input
+                      type="checkbox"
+                      name="send_post_expiry_reminders"
+                      checked={settings.send_post_expiry_reminders !== 0}
+                      onChange={(e) =>
+                        setSettings(prev => ({
+                          ...prev,
+                          send_post_expiry_reminders: e.target.checked ? 1 : 0,
+                        }))
+                      }
+                      className="h-4 w-4 mt-0.5 text-green-500 rounded border-obsidian-600 bg-obsidian-900 focus:ring-green-500"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-industrial-50 block uppercase tracking-wider">
+                        Post-Expiry Reminders
+                      </span>
+                      <span className="text-[11px] text-industrial-400 block mt-0.5 leading-relaxed">
+                        Follow up with expired members (alternate days in Week 1, weekly in Weeks 2–4, and monthly win-back reminders).
+                      </span>
+                    </div>
+                  </label>
                 </div>
               )}
             </div>

@@ -172,13 +172,34 @@ const POSTGRES_SCHEMA_STATEMENTS: string[] = [
     api_key TEXT,
     available_credits INTEGER DEFAULT 0,
     show_transaction_id SMALLINT DEFAULT 1,
+    auto_reminders_enabled SMALLINT DEFAULT 0,
+    last_auto_reminder_date TEXT,
+    last_reminder_summary TEXT,
+    send_pre_expiry_reminders SMALLINT DEFAULT 1,
+    send_post_expiry_reminders SMALLINT DEFAULT 1,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
   )`,
+  `ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS auto_reminders_enabled SMALLINT DEFAULT 0`,
+  `ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS last_auto_reminder_date TEXT`,
+  `ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS last_reminder_summary TEXT`,
+  `ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS send_pre_expiry_reminders SMALLINT DEFAULT 1`,
+  `ALTER TABLE gym_settings ADD COLUMN IF NOT EXISTS send_post_expiry_reminders SMALLINT DEFAULT 1`,
   `INSERT INTO gym_settings (id, gym_name) VALUES (1, 'Gym Ease') ON CONFLICT (id) DO NOTHING`,
   `CREATE TABLE IF NOT EXISTS invalidated_tokens (
     token TEXT PRIMARY KEY,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS reminder_logs (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    subscription_id TEXT,
+    stage_key TEXT NOT NULL,
+    template_type TEXT NOT NULL,
+    sent_date TEXT NOT NULL,
+    sent_at BIGINT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_reminder_logs_member_stage ON reminder_logs(member_id, subscription_id, stage_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_reminder_logs_sent_date ON reminder_logs(sent_date)`,
   // Indexes
   `CREATE INDEX IF NOT EXISTS idx_members_active_created ON members(is_active, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_members_admission_date ON members(admission_date)`,
@@ -201,9 +222,12 @@ const POSTGRES_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id)`,
 ];
 
-export async function ensureNeonSchema(connectionString: string): Promise<void> {
+export async function ensureNeonSchema(
+  connectionString: string,
+  options?: { force?: boolean }
+): Promise<void> {
   const fingerprint = maskConnectionString(connectionString);
-  if (initializedFingerprints.has(fingerprint)) {
+  if (!options?.force && initializedFingerprints.has(fingerprint)) {
     return;
   }
 
@@ -212,6 +236,21 @@ export async function ensureNeonSchema(connectionString: string): Promise<void> 
     POSTGRES_SCHEMA_STATEMENTS.map((stmt) => tx.query(stmt))
   );
   initializedFingerprints.add(fingerprint);
+}
+
+/**
+ * Returns true if a Postgres error indicates a missing column (42703) or missing relation (42P01).
+ */
+export function isPgMissingSchemaError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: unknown; sourceError?: { code?: unknown } };
+  const code =
+    typeof err.code === 'string'
+      ? err.code
+      : typeof err.sourceError?.code === 'string'
+        ? err.sourceError.code
+        : null;
+  return code === '42703' || code === '42P01';
 }
 
 export async function testNeonConnection(

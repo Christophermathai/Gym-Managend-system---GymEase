@@ -309,6 +309,80 @@ if (!gotTheLock) {
         }
     }
 
+    let activeJwtSecret = '';
+    let autoReminderTimeout = null;
+    let autoReminderInterval = null;
+
+    function stopAutoReminderScheduler() {
+        if (autoReminderTimeout) {
+            clearTimeout(autoReminderTimeout);
+            autoReminderTimeout = null;
+        }
+        if (autoReminderInterval) {
+            clearInterval(autoReminderInterval);
+            autoReminderInterval = null;
+        }
+    }
+
+    function runElectronAutoReminderBatch(port) {
+        if (!activeJwtSecret || isShuttingDown) return;
+
+        const payload = JSON.stringify({ trigger: 'electron' });
+        const req = http.request(
+            {
+                hostname: '127.0.0.1',
+                port,
+                path: '/api/messages/cron',
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Content-Length': Buffer.byteLength(payload),
+                    'x-cron-secret': activeJwtSecret,
+                },
+            },
+            (res) => {
+                let raw = '';
+                res.on('data', (chunk) => { raw += chunk; });
+                res.on('end', () => {
+                    if (res.statusCode && res.statusCode >= 400) {
+                        console.warn('[Auto-Reminder] Cron endpoint returned HTTP', res.statusCode, raw.slice(0, 200));
+                        return;
+                    }
+                    try {
+                        const data = JSON.parse(raw || '{}');
+                        if (res.statusCode === 200 && (data.sentCount > 0 || data.creditsExhausted)) {
+                            console.log('[Auto-Reminder] Batch result:', data.sentCount, 'sent,', data.skippedCount, 'skipped');
+                            if (mainWindow && !mainWindow.isDestroyed()) {
+                                mainWindow.webContents.send('auto-reminder-result', data);
+                            }
+                        }
+                    } catch (parseErr) {
+                        console.error('[Auto-Reminder] Failed parsing response:', parseErr.message);
+                    }
+                });
+            }
+        );
+
+        req.on('error', (err) => {
+            console.error('[Auto-Reminder] Request failed:', err.message);
+        });
+        req.write(payload);
+        req.end();
+    }
+
+    function startAutoReminderScheduler(port) {
+        stopAutoReminderScheduler();
+        const initialDelayMs = Number(process.env.GYMEASE_AUTO_REMINDER_DELAY_MS) || 10 * 60 * 1000;
+        console.log(`[Auto-Reminder] Scheduled initial check in ${Math.round(initialDelayMs / 1000)}s`);
+
+        autoReminderTimeout = setTimeout(() => {
+            runElectronAutoReminderBatch(port);
+            autoReminderInterval = setInterval(() => {
+                runElectronAutoReminderBatch(port);
+            }, 60 * 60 * 1000);
+        }, initialDelayMs);
+    }
+
     const startNextServer = () => {
         return new Promise((resolve, reject) => {
             const port = 3000;
@@ -320,6 +394,26 @@ if (!gotTheLock) {
                 // Check if server already running
                 const req = http.get(`http://localhost:${port}`, (res) => {
                     console.log('Server already running, reusing.');
+                    try {
+                        let resolvedSecret = (process.env.CRON_SECRET || process.env.JWT_SECRET || '').trim();
+                        if (!resolvedSecret && !app.isPackaged) {
+                            const envLocalPath = path.join(projectRoot, '.env.local');
+                            if (fs.existsSync(envLocalPath)) {
+                                const envRaw = fs.readFileSync(envLocalPath, 'utf8');
+                                const cronMatch = envRaw.match(/^\s*CRON_SECRET\s*=\s*(.+)\s*$/m);
+                                const jwtMatch = envRaw.match(/^\s*JWT_SECRET\s*=\s*(.+)\s*$/m);
+                                const rawVal = (cronMatch?.[1] || jwtMatch?.[1] || '').trim();
+                                resolvedSecret = rawVal.replace(/^(['"])(.*)\1$/, '$2').trim();
+                            }
+                        }
+                        if (!resolvedSecret) {
+                            const secretPath = path.join(userDataPath, 'secret.key');
+                            if (fs.existsSync(secretPath)) {
+                                resolvedSecret = fs.readFileSync(secretPath, 'utf8').trim();
+                            }
+                        }
+                        activeJwtSecret = resolvedSecret;
+                    } catch { /* ignore */ }
                     resolve(port);
                 });
 
@@ -353,13 +447,14 @@ if (!gotTheLock) {
                     }
 
                     if (fs.existsSync(secretPath)) {
-                        jwtSecret = fs.readFileSync(secretPath, 'utf8');
+                        jwtSecret = fs.readFileSync(secretPath, 'utf8').trim();
                         console.log('Using stored JWT_SECRET');
                     } else {
                         jwtSecret = require('crypto').randomBytes(32).toString('hex');
                         fs.writeFileSync(secretPath, jwtSecret, 'utf8');
                         console.log('Generated new JWT_SECRET');
                     }
+                    activeJwtSecret = jwtSecret;
 
                     const env = {
                         ...process.env,
@@ -369,7 +464,8 @@ if (!gotTheLock) {
                         PORT: port,
                         HOSTNAME: '127.0.0.1',
                         ELECTRON_RUN_AS_NODE: '1', // Critical for using process.execPath as node
-                        JWT_SECRET: jwtSecret
+                        JWT_SECRET: jwtSecret,
+                        CRON_SECRET: jwtSecret,
                     };
 
                     nextServerProcess = spawn(cmd, args, {
@@ -475,6 +571,7 @@ if (!gotTheLock) {
         isShuttingDown = true;
         console.log('Fast-quitting Gym Ease...');
         stopAutoBackup();
+        stopAutoReminderScheduler();
         killNextServer();
         setTimeout(() => {
             app.exit(0);
@@ -535,6 +632,7 @@ if (!gotTheLock) {
             const port = await startNextServer();
             console.log(`Loading app on port ${port}`);
             mainWindow.loadURL(`http://localhost:${port}`);
+            startAutoReminderScheduler(port);
         } catch (err) {
             console.error('Failed to start server:', err.message);
             dialog.showErrorBox('Startup Failed', 'Could not start the Gym Ease server. Please restart the app.');

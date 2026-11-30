@@ -11,6 +11,15 @@ let settingsInFlight: Promise<any> | null = null;
 let feePlansCache: CacheEntry<any[]> | null = null;
 let feePlansInFlight: Promise<any[]> | null = null;
 
+const settingsInvalidationListeners = new Set<() => void>();
+
+export function subscribeSettingsCacheInvalidation(listener: () => void): () => void {
+  settingsInvalidationListeners.add(listener);
+  return () => {
+    settingsInvalidationListeners.delete(listener);
+  };
+}
+
 export async function fetchCachedSettings(token: string, forceRefresh = false): Promise<any | null> {
   if (!token) return null;
   const now = Date.now();
@@ -40,6 +49,7 @@ export async function fetchCachedSettings(token: string, forceRefresh = false): 
 export function invalidateSettingsCache(): void {
   settingsCache = null;
   settingsInFlight = null;
+  settingsInvalidationListeners.forEach((listener) => listener());
 }
 
 export async function fetchCachedFeePlans(token: string, forceRefresh = false): Promise<any[]> {

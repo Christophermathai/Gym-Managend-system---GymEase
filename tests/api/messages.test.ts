@@ -2,6 +2,9 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { GET as balanceGET, POST as balancePOST } from '@/app/api/messages/balance/route';
 import { POST as sendPOST } from '@/app/api/messages/send/route';
 import { POST as rechargePOST } from '@/app/api/messages/recharge/route';
+import { GET as bulkGET, POST as bulkPOST } from '@/app/api/messages/send-bulk/route';
+import { POST as cronPOST } from '@/app/api/messages/cron/route';
+import { invalidateMessagingApiKeyCache } from '@/app/lib/messageProxy';
 import { runAsync } from '@/db';
 import { createIsolatedSqliteTestEnv, makeNextRequest, seedOwnerAndTrainer } from '../helpers/testDb';
 
@@ -9,13 +12,17 @@ describe('API /api/messages/* proxy routes', () => {
   let cleanupEnv: (() => Promise<void>) | null = null;
   const origPublicUrl = process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL;
   const origServerUrl = process.env.MESSAGE_BACKEND_URL;
+  const origCronSecret = process.env.CRON_SECRET;
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    invalidateMessagingApiKeyCache();
     if (origPublicUrl === undefined) delete process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL;
     else process.env.NEXT_PUBLIC_MESSAGE_BACKEND_URL = origPublicUrl;
     if (origServerUrl === undefined) delete process.env.MESSAGE_BACKEND_URL;
     else process.env.MESSAGE_BACKEND_URL = origServerUrl;
+    if (origCronSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = origCronSecret;
     if (cleanupEnv) {
       await cleanupEnv();
       cleanupEnv = null;
@@ -154,6 +161,74 @@ describe('API /api/messages/* proxy routes', () => {
       success: false,
       error: 'Unable to reach messaging backend',
       detail: 'ECONNREFUSED',
+    });
+
+    // 8. Bulk preview/dispatch & cron auth guard (skipped cleanly in default manual mode)
+    expect((await bulkGET(makeNextRequest('/api/messages/send-bulk'))).status).toBe(401);
+    const bulkPreview = await bulkGET(makeNextRequest('/api/messages/send-bulk', { token: seeded.ownerToken }));
+    expect(bulkPreview.status).toBe(200);
+    expect(await bulkPreview.json()).toMatchObject({
+      dryRun: true,
+      ran: false,
+      skipReason: 'manual_mode',
+      eligible: [],
+    });
+
+    const bulkRun = await bulkPOST(
+      makeNextRequest('/api/messages/send-bulk', { method: 'POST', token: seeded.ownerToken, body: {} })
+    );
+    expect(bulkRun.status).toBe(200);
+    expect(await bulkRun.json()).toMatchObject({
+      ran: false,
+      skipReason: 'manual_mode',
+      sentCount: 0,
+    });
+
+    process.env.CRON_SECRET = 'cron-secret-xyz';
+    expect(
+      (await cronPOST(makeNextRequest('/api/messages/cron', { method: 'POST', body: { trigger: 'cron' } }))).status
+    ).toBe(401);
+    const cronOk = await cronPOST(
+      makeNextRequest('/api/messages/cron', {
+        method: 'POST',
+        headers: { 'x-cron-secret': 'cron-secret-xyz' },
+        body: { trigger: 'cron' },
+      })
+    );
+    expect(cronOk.status).toBe(200);
+    expect((await cronOk.json()).skipReason).toBe('manual_mode');
+
+    await runAsync(
+      env.db,
+      "UPDATE gym_settings SET whatsapp_mode = 'automated', send_pre_expiry_reminders = 0, send_post_expiry_reminders = 0 WHERE id = 1"
+    );
+    const cronAutoDisabled = await cronPOST(
+      makeNextRequest('/api/messages/cron', {
+        method: 'POST',
+        headers: { 'x-cron-secret': 'cron-secret-xyz' },
+        body: { trigger: 'cron' },
+      })
+    );
+    expect(cronAutoDisabled.status).toBe(200);
+    expect((await cronAutoDisabled.json()).skipReason).toBe('auto_disabled');
+  });
+
+  it('POST /api/messages/cron skips cleanly when database is not configured', async () => {
+    const env = await createIsolatedSqliteTestEnv({ configureDb: false });
+    cleanupEnv = env.cleanup;
+    process.env.CRON_SECRET = 'cron-secret-unconfigured';
+
+    const res = await cronPOST(
+      makeNextRequest('/api/messages/cron', {
+        method: 'POST',
+        headers: { 'x-cron-secret': 'cron-secret-unconfigured' },
+        body: { trigger: 'cron' },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ran: false,
+      skipReason: 'database_not_configured',
     });
   });
 });

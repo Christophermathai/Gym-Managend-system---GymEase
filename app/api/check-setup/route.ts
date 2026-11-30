@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDatabase, getAsync, DatabaseNotConfiguredError } from '@/db';
 import { loadDatabaseConfig } from '@/db/config';
 import { classifyNeonError } from '@/db/connectionString';
-import { ensureNeonSchema } from '@/db/drivers/neon';
+import { ensureNeonSchema, isPgMissingSchemaError } from '@/db/drivers/neon';
 
 export async function GET() {
     let config;
@@ -42,20 +42,30 @@ export async function GET() {
 
         if (config.provider === 'neon') {
             try {
-                const result = await getAsync<{ count: number | string; has_v2_indexes: boolean }>(
+                const result = await getAsync<{ count: number | string; has_latest_schema: boolean }>(
                     db,
                     `SELECT
                         (SELECT COUNT(*) FROM users) AS count,
-                        (to_regclass('public.idx_payments_member_date') IS NOT NULL) AS has_v2_indexes`
+                        (
+                            to_regclass('public.idx_payments_member_date') IS NOT NULL
+                            AND to_regclass('public.idx_reminder_logs_sent_date') IS NOT NULL
+                            AND EXISTS (
+                                SELECT 1
+                                FROM information_schema.columns
+                                WHERE table_schema = 'public'
+                                  AND table_name = 'gym_settings'
+                                  AND column_name = 'send_post_expiry_reminders'
+                            )
+                        ) AS has_latest_schema`
                 );
                 userCount = Number(result?.count ?? 0);
-                if (!result?.has_v2_indexes && config.connectionString) {
-                    await ensureNeonSchema(config.connectionString);
+                if (!result?.has_latest_schema && config.connectionString) {
+                    await ensureNeonSchema(config.connectionString, { force: true });
                 }
             } catch (queryErr: any) {
-                if (queryErr?.code === '42P01' && config.connectionString) {
-                    // Fresh Neon database initialized via DATABASE_URL secret: create schema once
-                    await ensureNeonSchema(config.connectionString);
+                if (isPgMissingSchemaError(queryErr) && config.connectionString) {
+                    // Fresh or outdated Neon database: apply schema DDL cleanly
+                    await ensureNeonSchema(config.connectionString, { force: true });
                     userCount = 0;
                 } else {
                     throw queryErr;
